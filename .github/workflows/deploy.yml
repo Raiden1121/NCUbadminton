@@ -1,0 +1,54 @@
+name: Deploy GCP
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Container tag to deploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy-api:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      REPOSITORY: ${{ vars.GAR_REPOSITORY }}
+      SERVICE: ncu-mis-badminton-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+      - run: docker build -f backend/Dockerfile -t "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" .
+      - run: docker push "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}"
+      - run: gcloud run deploy "${SERVICE}" --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --region "${REGION}" --project "${PROJECT_ID}"
+
+  deploy-web:
+    needs: deploy-api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace frontend
+      - run: npx firebase-tools deploy --only hosting --project "${{ vars.GCP_PROJECT_ID }}"

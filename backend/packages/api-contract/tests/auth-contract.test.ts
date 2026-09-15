@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { apiErrorSchema, meResponseSchema } from "../src/auth.js";
+
+describe("API contracts", () => {
+  it("accepts a nullable Portal profile without exposing secrets", () => {
+    const result = meResponseSchema.parse({
+      id: "user-1",
+      role: "MEMBER",
+      membership: { tier: "NORMAL", expiresAt: null },
+      portal: {
+        identifier: "ray",
+        chineseName: "陳宇睿",
+        studentId: null,
+        academyRecords: null,
+        facultyRecords: null,
+        email: null,
+      },
+    });
+
+    expect(result.portal.studentId).toBeNull();
+    expect(result).not.toHaveProperty("accessToken");
+  });
+
+  it("requires a stable machine-readable error code", () => {
+    expect(
+      apiErrorSchema.parse({
+        error: { code: "AUTH_STATE_INVALID", message: "登入狀態已失效。", requestId: "req-1" },
+      }).error.details,
+    ).toEqual({});
+  });
+});

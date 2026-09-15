@@ -1,0 +1,6 @@
+name: ncu-mis-badminton
+runtime:
+  name: python
+  options:
+    virtualenv: .venv
+description: GCP foundation for the NCU MIS Badminton modular monolith

@@ -1,0 +1,22 @@
+config:
+  ncu-mis-badminton:gcpProject: your-gcp-project
+  ncu-mis-badminton:gcpRegion: asia-east1
+  ncu-mis-badminton:firebaseSiteId: ncu-mis-badminton-dev
+  ncu-mis-badminton:apiImage: asia-east1-docker.pkg.dev/your-gcp-project/ncu-mis-badminton/api:dev
+  ncu-mis-badminton:apiBaseUrl: https://api.example.com
+  ncu-mis-badminton:frontendUrl: https://badminton.example.com
+  ncu-mis-badminton:portalClientId: replace-with-ncu-portal-client-id
+  ncu-mis-badminton:portalRedirectUri: https://api.example.com/api/v1/auth/portal/callback
+  ncu-mis-badminton:gmailSmtpUser: your-gmail-account@gmail.com
+  ncu-mis-badminton:gmailSmtpHost: smtp.gmail.com
+  ncu-mis-badminton:gmailSmtpPort: 465
+  ncu-mis-badminton:emailFrom: your-gmail-account@gmail.com
+  ncu-mis-badminton:sqlTier: db-f1-micro
+  ncu-mis-badminton:dbName: badminton
+  ncu-mis-badminton:dbUser: badminton
+  ncu-mis-badminton:dbPassword:
+    secure: replace-with-pulumi-secret
+  ncu-mis-badminton:gmailSmtpAppPassword:
+    secure: replace-with-gmail-app-password
+  ncu-mis-badminton:internalJobToken:
+    secure: replace-with-a-long-scheduler-token

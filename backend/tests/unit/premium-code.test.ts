@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import {
+  createPremiumCodeValue,
+  hashPremiumCode,
+  normalizePremiumCode,
+  premiumPeriod,
+  redeemPremiumCode,
+} from "../../src/modules/membership/domain/premium-code.js";
+
+describe("premium code domain", () => {
+  it("normalizes user input before hashing", () => {
+    expect(normalizePremiumCode(" ncu-abc 123 ")).toBe("NCU-ABC123");
+    expect(hashPremiumCode(" ncu-abc 123 ", "test-pepper")).toBe(
+      hashPremiumCode("NCU-ABC123", "test-pepper"),
+    );
+  });
+
+  it("creates a non-secret display prefix and a cryptographically random code", () => {
+    const value = createPremiumCodeValue(() => Buffer.from("123456789012345678", "hex"));
+    expect(value).toBe("NCU-123456789012345678");
+    expect(value.slice(0, 8)).toBe("NCU-1234");
+  });
+
+  it("extends an active premium period from its existing expiry", () => {
+    const now = new Date("2026-09-15T00:00:00.000Z");
+    expect(
+      premiumPeriod({
+        now,
+        currentExpiresAt: new Date("2026-09-20T00:00:00.000Z"),
+        durationDays: 30,
+      }),
+    ).toEqual({
+      startedAt: new Date("2026-09-20T00:00:00.000Z"),
+      expiresAt: new Date("2026-10-20T00:00:00.000Z"),
+    });
+  });
+
+  it("caps a redeemed period at the expected graduation date", () => {
+    const now = new Date("2026-09-15T00:00:00.000Z");
+    expect(
+      premiumPeriod({
+        now,
+        currentExpiresAt: null,
+        durationDays: 365,
+        maximumExpiresAt: new Date("2026-12-31T00:00:00.000Z"),
+      }),
+    ).toEqual({
+      startedAt: now,
+      expiresAt: new Date("2026-12-31T00:00:00.000Z"),
+    });
+  });
+
+  it("hashes and delegates a normalized code without exposing the code", async () => {
+    let received: { codeHash: string; userId: string; now: Date } | undefined;
+    const now = new Date("2026-09-15T00:00:00.000Z");
+    const result = await redeemPremiumCode({
+      code: " ncu-demo ",
+      userId: "user-1",
+      pepper: "test-pepper",
+      now,
+      store: {
+        redeem: async (input) => {
+          received = { codeHash: input.codeHash, userId: input.userId, now: input.now };
+          return { premiumExpiresAt: new Date("2026-10-15T00:00:00.000Z") };
+        },
+      },
+    });
+
+    expect(result.premiumExpiresAt.toISOString()).toBe("2026-10-15T00:00:00.000Z");
+    expect(received).toEqual({ codeHash: hashPremiumCode("NCU-DEMO", "test-pepper"), userId: "user-1", now });
+  });
+});

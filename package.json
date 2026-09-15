@@ -1,0 +1,31 @@
+{
+  "name": "ncu-mis-badminton",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NCU MIS Badminton membership platform",
+  "workspaces": [
+    "frontend",
+    "backend",
+    "backend/packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace frontend run dev",
+    "dev:api": "npm --workspace backend run dev",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format:check": "prettier --check .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

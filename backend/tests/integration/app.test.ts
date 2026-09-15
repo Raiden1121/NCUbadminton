@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { buildApp } from "../../src/app.js";
+import type { AuthApplication } from "../../src/modules/auth/application/auth-application.js";
+import type { MembershipApplication } from "../../src/modules/membership/application/membership-service.js";
+
+const config = {
+  NODE_ENV: "test" as const,
+  PORT: 3000,
+  FRONTEND_URL: "http://localhost:5173",
+  DATABASE_URL: "postgresql://test",
+  SESSION_TOKEN_PEPPER: "test-session-pepper-123456",
+  QR_TOKEN_PEPPER: "test-qr-token-pepper-123456",
+  PREMIUM_CODE_PEPPER: "test-premium-code-pepper-123456",
+  SESSION_COOKIE_NAME: "ncu_mis_session",
+  CSRF_COOKIE_NAME: "ncu_mis_csrf",
+  PORTAL_CLIENT_ID: "client-id",
+  PORTAL_CLIENT_SECRET: "client-secret",
+  PORTAL_AUTH_URL: "https://portal.example/authorize",
+  PORTAL_TOKEN_URL: "https://portal.example/token",
+  PORTAL_USERINFO_URL: "https://portal.example/userinfo",
+  PORTAL_REDIRECT_URI: "http://localhost:3000/api/v1/auth/portal/callback",
+  PORTAL_SCOPES: "identifier chinese-name student-id academy-records faculty-records email",
+};
+
+function createAuthApplication(): AuthApplication {
+  return {
+    beginPortalLogin: async () => ({
+      authorizationUrl: "https://portal.example/authorize?state=state-1",
+      stateCookie: "state-1",
+    }),
+    completePortalLogin: async () => ({
+      sessionToken: "session-token",
+      csrfToken: "csrf-token",
+      redirectTo: "http://localhost:5173/",
+    }),
+    getCurrentUser: async ({ sessionToken }) =>
+      sessionToken === "session-token"
+        ? {
+            id: "user-1",
+            role: "MEMBER" as const,
+            membership: { tier: "NORMAL" as const, expiresAt: null },
+            portal: {
+              identifier: "ray",
+              chineseName: "陳宇睿",
+              studentId: null,
+              academyRecords: null,
+              facultyRecords: null,
+              email: null,
+            },
+          }
+        : null,
+    revokeSession: async () => undefined,
+  };
+}
+
+function createMembershipApplication(): MembershipApplication {
+  return {
+    getMembership: async () => ({ tier: "NORMAL", expiresAt: null }),
+    redeem: async () => ({ tier: "PREMIUM", expiresAt: new Date("2026-10-15T00:00:00.000Z") }),
+    createCode: async () => ({
+      id: "code-1",
+      code: "NCU-1234",
+      codePrefix: "NCU-1234",
+      durationDays: 30,
+      expiresAt: null,
+    }),
+    revokeCode: async () => undefined,
+  };
+}
+
+describe("API application", () => {
+  let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+
+  afterEach(async () => {
+    await app?.close();
+  });
+
+  it("returns a public health response", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/healthz" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: "ok" });
+  });
+
+  it("redirects to Portal and sets a short-lived state cookie", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/auth/portal" });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe("https://portal.example/authorize?state=state-1");
+    expect(response.headers["set-cookie"]).toContain("ncu_mis_oauth_state=state-1");
+  });
+
+  it("sets the application cookies after a successful callback", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/portal/callback?code=code-1&state=state-1",
+      headers: { cookie: "ncu_mis_oauth_state=state-1" },
+    });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe("http://localhost:5173/");
+    expect(response.headers["set-cookie"]).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("ncu_mis_session=session-token"),
+        expect.stringContaining("ncu_mis_csrf=csrf-token"),
+      ]),
+    );
+  });
+
+  it("returns the current user from the HttpOnly session cookie", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/me",
+      headers: {
+        cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+        origin: "http://localhost:5173",
+        "x-csrf-token": "csrf-token",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().id).toBe("user-1");
+  });
+
+  it("returns a structured 401 error without a session", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/me" });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe("AUTH_REQUIRED");
+    expect(response.json().error.requestId).toBeTruthy();
+  });
+
+  it("uses the same error envelope for an unknown API route", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/does-not-exist" });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ error: { code: "NOT_FOUND", message: "找不到這個 API 路徑。" } });
+  });
+
+  it("redeems a premium code through the authenticated membership API", async () => {
+    app = await buildApp({ config, auth: createAuthApplication(), membership: createMembershipApplication() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/membership/premium-codes/redeem",
+      headers: {
+        cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+        origin: "http://localhost:5173",
+        "x-csrf-token": "csrf-token",
+      },
+      payload: { code: "NCU-DEMO" },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ tier: "PREMIUM", expiresAt: "2026-10-15T00:00:00.000Z" });
+  });
+
+  it("does not expose admin code APIs to a member", async () => {
+    app = await buildApp({ config, auth: createAuthApplication(), membership: createMembershipApplication() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/premium-codes",
+      headers: {
+        cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+        origin: "http://localhost:5173",
+        "x-csrf-token": "csrf-token",
+      },
+      payload: { durationDays: 30 },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("ADMIN_REQUIRED");
+  });
+});

@@ -1,0 +1,71 @@
+import { AppError } from "../../../lib/errors.js";
+
+export type CourtSessionStatus = "OPEN" | "CANCELLED";
+export type ReservationStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED" | "CHECKED_IN" | "NO_SHOW" | "SESSION_CANCELLED";
+
+export interface CourtSessionView {
+  id: string;
+  startsAt: Date;
+  endsAt: Date;
+  courtCount: number;
+  capacity: number;
+  fee: number;
+  status: CourtSessionStatus;
+}
+
+export interface ReservationView {
+  id: string;
+  bookingGroupId: string;
+  courtSessionId: string;
+  status: ReservationStatus;
+  rank: number | null;
+  waitlistPosition: number | null;
+  startsAt: Date;
+  endsAt: Date;
+  fee: number;
+  cancelledAt?: Date;
+  qrToken?: string;
+}
+
+export interface ReservationApplication {
+  listSessions(input?: { from?: Date; to?: Date }): Promise<CourtSessionView[]>;
+  listMyReservations(userId: string): Promise<ReservationView[]>;
+  createSession(input: {
+    startsAt: Date;
+    endsAt: Date;
+    courtCount: number;
+    capacity: number;
+    fee: number;
+    actorAdminId?: string;
+  }): Promise<CourtSessionView>;
+  reserve(input: { userId: string; courtSessionId: string }): Promise<ReservationView>;
+  cancel(input: { userId: string; reservationId: string; reason?: string }): Promise<ReservationView>;
+  joinAdminParticipation(input: { courtSessionId: string; adminUserId: string }): Promise<void>;
+  cancelAdminParticipation(input: { courtSessionId: string; adminUserId: string }): Promise<void>;
+  lockSession(input: { courtSessionId: string; actorAdminId?: string }): Promise<void>;
+  changeCapacity(input: { courtSessionId: string; capacity: number; actorAdminId?: string }): Promise<CourtSessionView>;
+  cancelSession(input: { courtSessionId: string; reason?: string; actorAdminId?: string }): Promise<void>;
+}
+
+export interface ReservationStore extends ReservationApplication {}
+
+export function createReservationApplication(input: { store: ReservationStore }): ReservationApplication {
+  return {
+    listSessions: (range) => input.store.listSessions(range),
+    listMyReservations: (userId) => input.store.listMyReservations(userId),
+    createSession: (value) => input.store.createSession(value),
+    reserve: (value) => input.store.reserve(value),
+    cancel: (value) => input.store.cancel(value),
+    joinAdminParticipation: (value) => input.store.joinAdminParticipation(value),
+    cancelAdminParticipation: (value) => input.store.cancelAdminParticipation(value),
+    lockSession: (value) => input.store.lockSession(value),
+    changeCapacity: (value) => input.store.changeCapacity(value),
+    cancelSession: (value) => input.store.cancelSession(value),
+  };
+}
+
+export function ensurePositiveInteger(value: number, field: string): void {
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new AppError({ statusCode: 400, code: "RESERVATION_VALUE_INVALID", message: `${field} 必須是正整數。` });
+  }
+}

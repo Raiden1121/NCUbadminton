@@ -1,0 +1,647 @@
+import cookie from "@fastify/cookie";
+import { timingSafeEqual } from "node:crypto";
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import Fastify, { type FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { AppConfig } from "@ncu-mis-badminton/config";
+import { apiErrorSchema, openApiDocument } from "@ncu-mis-badminton/api-contract";
+import type { MeResponse } from "@ncu-mis-badminton/api-contract";
+import { authRequiredError, AppError } from "./lib/errors.js";
+import {
+  getCsrfCookieOptions,
+  getSessionCookieOptions,
+} from "./modules/auth/domain/session.js";
+import type { AuthApplication } from "./modules/auth/application/auth-application.js";
+import type { MembershipApplication } from "./modules/membership/application/membership-service.js";
+import type { ReservationApplication, CourtSessionView, ReservationView } from "./modules/reservations/application/reservation-service.js";
+import type { CheckInApplication } from "./modules/check-in/application/check-in-service.js";
+import type { WalletApplication, WalletView } from "./modules/wallet/application/wallet-service.js";
+import type { NotificationApplication, NotificationView } from "./modules/notifications/application/notification-service.js";
+import type { CompetitionApplication, CompetitionView } from "./modules/competition/application/competition-service.js";
+import type { AdminApplication } from "./modules/admin/application/admin-service.js";
+import type { StorageApplication, SignedUpload } from "./modules/storage/application/storage-service.js";
+
+const callbackQuerySchema = z.object({
+  code: z.string().min(1).optional(),
+  state: z.string().min(1).optional(),
+  error: z.string().min(1).optional(),
+  error_description: z.string().optional(),
+});
+
+const returnPathSchema = z.string().startsWith("/").optional();
+
+export interface AppDependencies {
+  config: AppConfig;
+  auth: AuthApplication;
+  membership?: MembershipApplication;
+  reservations?: ReservationApplication;
+  checkIn?: CheckInApplication;
+  wallet?: WalletApplication;
+  notifications?: NotificationApplication;
+  competitions?: CompetitionApplication;
+  admin?: AdminApplication;
+  noShowJob?: () => Promise<{ scanned: number; changed: number; penaltiesCreated: number }>;
+  emailJob?: () => Promise<{ scanned: number; sent: number; failed: number }>;
+  storage?: StorageApplication;
+}
+
+function setSessionCookies(reply: any, config: AppConfig, result: { sessionToken: string; csrfToken: string }) {
+  reply.setCookie(config.SESSION_COOKIE_NAME, result.sessionToken, getSessionCookieOptions(config.NODE_ENV));
+  reply.setCookie(config.CSRF_COOKIE_NAME, result.csrfToken, getCsrfCookieOptions(config.NODE_ENV));
+}
+
+function setOAuthStateCookie(reply: any, config: AppConfig, state: string): void {
+  reply.setCookie("ncu_mis_oauth_state", state, {
+    httpOnly: true,
+    secure: config.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 10 * 60,
+  });
+}
+
+function clearAuthCookies(reply: any, config: AppConfig): void {
+  reply.clearCookie(config.SESSION_COOKIE_NAME, { path: "/" });
+  reply.clearCookie(config.CSRF_COOKIE_NAME, { path: "/" });
+  reply.clearCookie("ncu_mis_oauth_state", { path: "/" });
+}
+
+async function requireCsrf(
+  request: { cookies: Record<string, string | undefined>; headers: Record<string, string | string[] | undefined> },
+  config: AppConfig,
+  auth?: AuthApplication,
+): Promise<void> {
+  const sessionToken = request.cookies[config.SESSION_COOKIE_NAME];
+  if (!sessionToken) return;
+  const originHeader = request.headers.origin;
+  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+  if (origin !== config.FRONTEND_URL) {
+    throw new AppError({ statusCode: 403, code: "ORIGIN_INVALID", message: "請求來源未通過驗證。" });
+  }
+  const cookieToken = request.cookies[config.CSRF_COOKIE_NAME];
+  const headerValue = request.headers["x-csrf-token"];
+  const csrfHeader = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  if (!cookieToken || !csrfHeader || cookieToken !== csrfHeader) {
+    throw new AppError({ statusCode: 403, code: "CSRF_INVALID", message: "請求驗證失效，請重新操作。" });
+  }
+  if (auth?.verifyCsrf && !(await auth.verifyCsrf({ sessionToken, csrfToken: csrfHeader }))) {
+    throw new AppError({ statusCode: 403, code: "CSRF_INVALID", message: "請求驗證失效，請重新操作。" });
+  }
+}
+
+async function requireUser(
+  request: { cookies: Record<string, string | undefined> },
+  config: AppConfig,
+  auth: AuthApplication,
+): Promise<MeResponse> {
+  const token = request.cookies[config.SESSION_COOKIE_NAME];
+  if (!token) throw authRequiredError();
+  const user = await auth.getCurrentUser({ sessionToken: token });
+  if (!user) throw authRequiredError();
+  return user;
+}
+
+function requireAdmin(user: MeResponse): void {
+  if (user.role !== "ADMIN") {
+    throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以執行這項操作。" });
+  }
+}
+
+function requireInternalJob(request: { headers: Record<string, string | string[] | undefined> }, config: AppConfig): void {
+  const configured = config.INTERNAL_JOB_TOKEN;
+  const value = request.headers.authorization;
+  const authorization = Array.isArray(value) ? value[0] : value;
+  const expected = configured ? `Bearer ${configured}` : "";
+  const actualBuffer = Buffer.from(authorization ?? "");
+  const expectedBuffer = Buffer.from(expected);
+  if (!configured || actualBuffer.length !== expectedBuffer.length || !timingSafeEqual(actualBuffer, expectedBuffer)) {
+    throw new AppError({ statusCode: 401, code: "INTERNAL_JOB_UNAUTHORIZED", message: "內部工作請求未通過驗證。" });
+  }
+}
+
+const premiumCodeRedeemSchema = z.object({ code: z.string().trim().min(1).max(128) });
+const premiumCodeCreateSchema = z.object({
+  durationDays: z.coerce.number().int().min(1).max(3650),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+});
+const sessionRangeQuerySchema = z.object({
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+});
+const sessionCreateSchema = z.object({
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+  courtCount: z.coerce.number().int().min(1).max(100),
+  capacity: z.coerce.number().int().min(1).max(1000),
+  fee: z.coerce.number().int().min(0).max(1_000_000),
+});
+const capacitySchema = z.object({ capacity: z.coerce.number().int().min(1).max(1000) });
+const idParamSchema = z.object({ id: z.string().min(1).max(100) });
+const reservationIdParamSchema = z.object({ reservationId: z.string().min(1).max(100) });
+const cancelBodySchema = z.object({ reason: z.string().trim().max(200).optional() });
+const checkInBodySchema = z.object({
+  qrToken: z.string().trim().min(1).max(512),
+  reservationIds: z.array(z.string().min(1).max(100)).max(100).optional(),
+});
+const walletTopUpSchema = z.object({ amount: z.coerce.number().int().min(1).max(1_000_000), reason: z.string().trim().max(200).optional() });
+const notificationIdParamSchema = z.object({ notificationId: z.string().min(1).max(100) });
+const notificationPublishSchema = z.object({
+  audience: z.enum(["ALL_USERS", "PREMIUM_MEMBERS", "NORMAL_MEMBERS", "SESSION_RESERVERS", "INDIVIDUAL"]),
+  individualUserId: z.string().min(1).max(100).optional(),
+  courtSessionId: z.string().min(1).max(100).optional(),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(10_000),
+  important: z.boolean().default(false),
+});
+const competitionCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  category: z.string().trim().min(1).max(100),
+  description: z.string().trim().min(1).max(20_000),
+  startsAt: z.string().datetime({ offset: true }),
+  location: z.string().trim().max(200).optional(),
+  registrationUrl: z.string().trim().max(2000).optional(),
+  publish: z.boolean().default(false),
+});
+const competitionIdParamSchema = z.object({ competitionId: z.string().min(1).max(100) });
+const userIdParamSchema = z.object({ userId: z.string().min(1).max(100) });
+const roleBodySchema = z.object({ role: z.enum(["MEMBER", "ADMIN"]) });
+const uploadRequestSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  contentType: z.string().trim().min(1).max(100),
+  sizeBytes: z.coerce.number().int().positive().max(5 * 1024 * 1024),
+});
+
+function serializeSession(session: CourtSessionView) {
+  return {
+    ...session,
+    startsAt: session.startsAt.toISOString(),
+    endsAt: session.endsAt.toISOString(),
+  };
+}
+
+function serializeReservation(reservation: ReservationView) {
+  return {
+    ...reservation,
+    startsAt: reservation.startsAt.toISOString(),
+    endsAt: reservation.endsAt.toISOString(),
+    ...(reservation.cancelledAt ? { cancelledAt: reservation.cancelledAt.toISOString() } : {}),
+  };
+}
+
+function serializeWallet(wallet: WalletView) {
+  return {
+    balance: wallet.balance,
+    transactions: wallet.transactions.map((transaction) => ({ ...transaction, createdAt: transaction.createdAt.toISOString() })),
+  };
+}
+
+function serializeNotification(notification: NotificationView) {
+  return { ...notification, createdAt: notification.createdAt.toISOString(), readAt: notification.readAt?.toISOString() ?? null };
+}
+
+function serializeCompetition(competition: CompetitionView) {
+  return {
+    ...competition,
+    startsAt: competition.startsAt.toISOString(),
+    publishedAt: competition.publishedAt?.toISOString() ?? null,
+    archivedAt: competition.archivedAt?.toISOString() ?? null,
+  };
+}
+
+function serializeSignedUpload(upload: SignedUpload) {
+  return { ...upload, expiresAt: upload.expiresAt.toISOString() };
+}
+
+export async function buildApp({ config, auth, membership, reservations, checkIn, wallet, notifications, competitions, admin, noShowJob, emailJob, storage }: AppDependencies): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: config.NODE_ENV === "test" ? false : {
+      level: "info",
+      redact: ["req.headers.authorization", "req.headers.cookie", "res.headers.set-cookie"],
+    },
+    requestIdHeader: "x-request-id",
+  });
+
+  await app.register(cookie);
+  await app.register(helmet);
+  await app.register(cors, { origin: config.FRONTEND_URL, credentials: true });
+  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+
+  app.setNotFoundHandler((request, reply) => reply.status(404).send({
+    error: { code: "NOT_FOUND", message: "找不到這個 API 路徑。", details: {}, requestId: request.id },
+  }));
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof AppError) {
+      return reply.status(error.statusCode).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          details: error.details ?? {},
+          requestId: request.id,
+        },
+      });
+    }
+
+    if (error instanceof z.ZodError) {
+      return reply.status(400).send({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "請求資料格式不正確。",
+          details: { issues: error.issues },
+          requestId: request.id,
+        },
+      });
+    }
+
+    const fastifyValidation = error as { validation?: unknown };
+    if (fastifyValidation.validation) {
+      return reply.status(400).send({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "請求資料格式不正確。",
+          details: { issues: fastifyValidation.validation },
+          requestId: request.id,
+        },
+      });
+    }
+
+    request.log.error(error);
+    return reply.status(500).send({
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "系統發生未預期錯誤。",
+        details: {},
+        requestId: request.id,
+      },
+    });
+  });
+
+  app.get("/api/v1/healthz", async () => ({ status: "ok" }));
+  app.get("/api/v1/openapi.json", async () => openApiDocument);
+
+  if (noShowJob) {
+    app.post("/internal/jobs/no-show", async (request, reply) => {
+      requireInternalJob(request, config);
+      return reply.send(await noShowJob());
+    });
+  }
+
+  if (emailJob) {
+    app.post("/internal/jobs/email", async (request, reply) => {
+      requireInternalJob(request, config);
+      return reply.send(await emailJob());
+    });
+  }
+
+  app.get("/api/v1/auth/portal", async (request, reply) => {
+    const rawReturnPath = (request.query as { returnPath?: unknown } | undefined)?.returnPath;
+    const returnPath = returnPathSchema.parse(rawReturnPath);
+    const result = await auth.beginPortalLogin(returnPath ? { returnPath } : undefined);
+    setOAuthStateCookie(reply, config, result.stateCookie);
+    return reply.redirect(result.authorizationUrl);
+  });
+
+  app.get("/api/v1/auth/portal/callback", async (request, reply) => {
+    const query = callbackQuerySchema.parse(request.query);
+    if (query.error || !query.code || !query.state) {
+      throw new AppError({
+        statusCode: 401,
+        code: "PORTAL_AUTH_FAILED",
+        message: query.error_description ?? "Portal 登入未完成，請重新嘗試。",
+      });
+    }
+
+    const userAgent = typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined;
+    const result = await auth.completePortalLogin({
+      code: query.code,
+      state: query.state,
+      stateCookie: request.cookies.ncu_mis_oauth_state,
+      ...(userAgent ? { userAgent } : {}),
+    });
+    setSessionCookies(reply, config, result);
+    reply.clearCookie("ncu_mis_oauth_state", { path: "/" });
+    return reply.redirect(result.redirectTo);
+  });
+
+  app.get("/api/v1/me", async (request, reply) => {
+    const token = request.cookies[config.SESSION_COOKIE_NAME];
+    if (!token) throw authRequiredError();
+    const user = await auth.getCurrentUser({ sessionToken: token });
+    if (!user) throw authRequiredError();
+    return reply.send(user);
+  });
+
+  if (membership) {
+    app.get("/api/v1/membership", async (request) => {
+      const user = await requireUser(request, config, auth);
+      const result = await membership.getMembership(user.id);
+      return { tier: result.tier, expiresAt: result.expiresAt?.toISOString() ?? null };
+    });
+
+    app.post("/api/v1/membership/premium-codes/redeem", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      const body = premiumCodeRedeemSchema.parse(request.body);
+      const result = await membership.redeem({ userId: user.id, code: body.code });
+      return reply.send({ tier: result.tier, expiresAt: result.expiresAt?.toISOString() ?? null });
+    });
+
+    app.post("/api/v1/admin/premium-codes", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const body = premiumCodeCreateSchema.parse(request.body);
+      const result = await membership.createCode({
+        createdById: user.id,
+        durationDays: body.durationDays,
+        expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+      });
+      return reply.status(201).send({
+        id: result.id,
+        code: result.code,
+        codePrefix: result.codePrefix,
+        durationDays: result.durationDays,
+        expiresAt: result.expiresAt?.toISOString() ?? null,
+      });
+    });
+
+    app.post("/api/v1/admin/premium-codes/:codeId/revoke", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const params = z.object({ codeId: z.string().uuid() }).parse(request.params);
+      await membership.revokeCode({ codeId: params.codeId, actorAdminId: user.id });
+      return reply.status(204).send();
+    });
+  }
+
+  if (reservations) {
+    app.get("/api/v1/court-sessions", async (request) => {
+      const user = await requireUser(request, config, auth);
+      void user;
+      const query = sessionRangeQuerySchema.parse(request.query ?? {});
+      const sessions = await reservations.listSessions({
+        ...(query.from ? { from: new Date(query.from) } : {}),
+        ...(query.to ? { to: new Date(query.to) } : {}),
+      });
+      return sessions.map(serializeSession);
+    });
+
+    app.get("/api/v1/me/reservations", async (request) => {
+      const user = await requireUser(request, config, auth);
+      const result = await reservations.listMyReservations(user.id);
+      return result.map(serializeReservation);
+    });
+
+    app.post("/api/v1/court-sessions/:id/reservations", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      if (user.role === "ADMIN") {
+        throw new AppError({ statusCode: 409, code: "ADMIN_PARTICIPATION_REQUIRED", message: "管理員請使用場次參與功能，不建立一般會員預約。" });
+      }
+      const params = idParamSchema.parse(request.params);
+      const result = await reservations.reserve({ userId: user.id, courtSessionId: params.id });
+      return reply.status(201).send(serializeReservation(result));
+    });
+
+    app.delete("/api/v1/reservations/:reservationId", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      const params = reservationIdParamSchema.parse(request.params);
+      const body = cancelBodySchema.parse(request.body ?? {});
+      const result = await reservations.cancel({
+        userId: user.id,
+        reservationId: params.reservationId,
+        ...(body.reason ? { reason: body.reason } : {}),
+      });
+      return reply.send(serializeReservation(result));
+    });
+
+    app.post("/api/v1/admin/court-sessions/:id/participation", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = idParamSchema.parse(request.params);
+      await reservations.joinAdminParticipation({ courtSessionId: params.id, adminUserId: admin.id });
+      return reply.status(204).send();
+    });
+
+    app.delete("/api/v1/admin/court-sessions/:id/participation", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = idParamSchema.parse(request.params);
+      await reservations.cancelAdminParticipation({ courtSessionId: params.id, adminUserId: admin.id });
+      return reply.status(204).send();
+    });
+
+    app.post("/api/v1/admin/court-sessions", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const body = sessionCreateSchema.parse(request.body);
+      const result = await reservations.createSession({
+        startsAt: new Date(body.startsAt),
+        endsAt: new Date(body.endsAt),
+        courtCount: body.courtCount,
+        capacity: body.capacity,
+        fee: body.fee,
+        actorAdminId: user.id,
+      });
+      return reply.status(201).send(serializeSession(result));
+    });
+
+    app.post("/api/v1/admin/court-sessions/:id/lock", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const params = idParamSchema.parse(request.params);
+      await reservations.lockSession({ courtSessionId: params.id, actorAdminId: user.id });
+      return reply.status(204).send();
+    });
+
+    app.patch("/api/v1/admin/court-sessions/:id/capacity", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const params = idParamSchema.parse(request.params);
+      const body = capacitySchema.parse(request.body);
+      const result = await reservations.changeCapacity({ courtSessionId: params.id, capacity: body.capacity, actorAdminId: user.id });
+      return reply.send(serializeSession(result));
+    });
+
+    app.post("/api/v1/admin/court-sessions/:id/cancel", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const params = idParamSchema.parse(request.params);
+      const body = cancelBodySchema.parse(request.body ?? {});
+      await reservations.cancelSession({
+        courtSessionId: params.id,
+        actorAdminId: user.id,
+        ...(body.reason ? { reason: body.reason } : {}),
+      });
+      return reply.status(204).send();
+    });
+  }
+
+  if (checkIn) {
+    app.post("/api/v1/admin/check-ins", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const body = checkInBodySchema.parse(request.body);
+      const idempotencyHeader = request.headers["idempotency-key"];
+      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+      if (!idempotencyKey) {
+        throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
+      }
+      const result = await checkIn.checkIn({
+        qrToken: body.qrToken,
+        adminUserId: user.id,
+        idempotencyKey,
+        ...(body.reservationIds ? { reservationIds: body.reservationIds } : {}),
+      });
+      return reply.send(result);
+    });
+  }
+
+  if (wallet) {
+    app.get("/api/v1/wallet", async (request) => {
+      const user = await requireUser(request, config, auth);
+      return serializeWallet(await wallet.getWallet(user.id));
+    });
+
+    app.post("/api/v1/admin/wallets/:userId/topup", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = z.object({ userId: z.string().min(1).max(100) }).parse(request.params);
+      const body = walletTopUpSchema.parse(request.body);
+      const idempotencyHeader = request.headers["idempotency-key"];
+      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+      if (!idempotencyKey) throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
+      const result = await wallet.topUp({
+        userId: params.userId,
+        operatorAdminId: admin.id,
+        amount: body.amount,
+        idempotencyKey,
+        ...(body.reason ? { reason: body.reason } : {}),
+      });
+      return reply.send(serializeWallet(result));
+    });
+  }
+
+  if (notifications) {
+    app.get("/api/v1/notifications", async (request) => {
+      const user = await requireUser(request, config, auth);
+      return (await notifications.listForUser(user.id)).map(serializeNotification);
+    });
+
+    app.post("/api/v1/notifications/:notificationId/read", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      const params = notificationIdParamSchema.parse(request.params);
+      await notifications.markRead({ userId: user.id, notificationId: params.notificationId });
+      return reply.status(204).send();
+    });
+
+    app.post("/api/v1/admin/notifications", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const body = notificationPublishSchema.parse(request.body);
+      const result = await notifications.publish({
+        audience: body.audience,
+        title: body.title,
+        body: body.body,
+        important: body.important,
+        createdById: admin.id,
+        ...(body.individualUserId ? { individualUserId: body.individualUserId } : {}),
+        ...(body.courtSessionId ? { courtSessionId: body.courtSessionId } : {}),
+      });
+      return reply.status(201).send(result);
+    });
+  }
+
+  if (competitions) {
+    app.get("/api/v1/competitions", async () => (await competitions.listPublished()).map(serializeCompetition));
+
+    app.post("/api/v1/admin/competitions", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const body = competitionCreateSchema.parse(request.body);
+      const result = await competitions.create({
+        title: body.title,
+        category: body.category,
+        description: body.description,
+        startsAt: new Date(body.startsAt),
+        publish: body.publish,
+        actorAdminId: admin.id,
+        ...(body.location ? { location: body.location } : {}),
+        ...(body.registrationUrl ? { registrationUrl: body.registrationUrl } : {}),
+      });
+      return reply.status(201).send(serializeCompetition(result));
+    });
+
+    app.post("/api/v1/admin/competitions/:competitionId/archive", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = competitionIdParamSchema.parse(request.params);
+      await competitions.archive({ competitionId: params.competitionId, actorAdminId: admin.id });
+      return reply.status(204).send();
+    });
+  }
+
+  if (admin) {
+    app.get("/api/v1/admin/dashboard", async (request) => {
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      return admin.getDashboard();
+    });
+
+    app.post("/api/v1/admin/users/:userId/role", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const params = userIdParamSchema.parse(request.params);
+      const body = roleBodySchema.parse(request.body);
+      await admin.changeRole({ actorAdminId: actor.id, targetUserId: params.userId, role: body.role });
+      return reply.status(204).send();
+    });
+  }
+
+  if (storage) {
+    app.post("/api/v1/me/avatar/upload-url", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      const body = uploadRequestSchema.parse(request.body);
+      const upload = await storage.createAvatarUpload({ ...body, userId: user.id });
+      return reply.send(serializeSignedUpload(upload));
+    });
+
+    app.post("/api/v1/admin/competitions/:competitionId/attachment-upload-url", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const adminUser = await requireUser(request, config, auth);
+      requireAdmin(adminUser);
+      const params = competitionIdParamSchema.parse(request.params);
+      const body = uploadRequestSchema.parse(request.body);
+      const upload = await storage.createCompetitionUpload({ ...body, competitionId: params.competitionId });
+      return reply.send(serializeSignedUpload(upload));
+    });
+  }
+
+  app.post("/api/v1/auth/logout", async (request, reply) => {
+    await requireCsrf(request, config, auth);
+    const token = request.cookies[config.SESSION_COOKIE_NAME];
+    if (token) await auth.revokeSession({ sessionToken: token });
+    clearAuthCookies(reply, config);
+    return reply.status(204).send();
+  });
+
+  return app;
+}

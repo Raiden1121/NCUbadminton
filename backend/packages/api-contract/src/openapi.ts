@@ -1,0 +1,586 @@
+const apiErrorResponse = { $ref: "#/components/responses/ApiError" };
+const sessionSecurity = [{ session: [] }];
+const csrfHeader = {
+  name: "X-CSRF-Token",
+  in: "header",
+  required: true,
+  schema: { type: "string" },
+};
+const idempotencyHeader = {
+  name: "Idempotency-Key",
+  in: "header",
+  required: true,
+  schema: { type: "string", minLength: 1, maxLength: 200 },
+};
+
+export const openApiDocument = {
+  openapi: "3.0.3",
+  info: {
+    title: "NCU MIS Badminton API",
+    version: "0.1.0",
+    description: "Backend-owned authentication, membership, reservation, wallet and club operations.",
+  },
+  servers: [{ url: "http://localhost:3000" }],
+  tags: [
+    { name: "health" },
+    { name: "auth" },
+    { name: "membership" },
+    { name: "reservations" },
+    { name: "wallet" },
+    { name: "notifications" },
+    { name: "competitions" },
+    { name: "admin" },
+    { name: "internal" },
+  ],
+  paths: {
+    "/api/v1/healthz": {
+      get: { tags: ["health"], responses: { "200": { $ref: "#/components/responses/Health" } } },
+    },
+    "/api/v1/openapi.json": {
+      get: { tags: ["health"], responses: { "200": { description: "OpenAPI document" } } },
+    },
+    "/api/v1/auth/portal": {
+      get: {
+        tags: ["auth"],
+        parameters: [{ name: "returnPath", in: "query", required: false, schema: { type: "string", pattern: "^/" } }],
+        responses: { "302": { description: "Redirects to NCU Portal" }, "500": apiErrorResponse },
+      },
+    },
+    "/api/v1/auth/portal/callback": {
+      get: {
+        tags: ["auth"],
+        parameters: [
+          { name: "code", in: "query", required: false, schema: { type: "string" } },
+          { name: "state", in: "query", required: false, schema: { type: "string" } },
+          { name: "error", in: "query", required: false, schema: { type: "string" } },
+          { name: "error_description", in: "query", required: false, schema: { type: "string" } },
+        ],
+        responses: { "302": { description: "Creates an HttpOnly session and redirects to the SPA" }, "401": apiErrorResponse, "502": apiErrorResponse },
+      },
+    },
+    "/api/v1/auth/logout": {
+      post: {
+        tags: ["auth"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        responses: { "204": { description: "Session revoked" }, "401": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/me": {
+      get: {
+        tags: ["auth"],
+        security: sessionSecurity,
+        responses: { "200": { $ref: "#/components/responses/Me" }, "401": apiErrorResponse },
+      },
+    },
+    "/api/v1/membership": {
+      get: {
+        tags: ["membership"],
+        security: sessionSecurity,
+        responses: { "200": { $ref: "#/components/responses/Membership" }, "401": apiErrorResponse },
+      },
+    },
+    "/api/v1/membership/premium-codes/redeem": {
+      post: {
+        tags: ["membership"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCodeRedeem" } } } },
+        responses: { "200": { $ref: "#/components/responses/Membership" }, "400": apiErrorResponse, "401": apiErrorResponse, "403": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/premium-codes": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCodeCreate" } } } },
+        responses: { "201": { $ref: "#/components/responses/PremiumCode" }, "400": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/premium-codes/{codeId}/revoke": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/CodeId" }],
+        responses: { "204": { description: "Unused code revoked" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/court-sessions": {
+      get: {
+        tags: ["reservations"],
+        security: sessionSecurity,
+        parameters: [
+          { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+          { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+        ],
+        responses: { "200": { $ref: "#/components/responses/CourtSessions" }, "401": apiErrorResponse },
+      },
+    },
+    "/api/v1/me/reservations": {
+      get: {
+        tags: ["reservations"],
+        security: sessionSecurity,
+        responses: { "200": { $ref: "#/components/responses/Reservations" }, "401": apiErrorResponse },
+      },
+    },
+    "/api/v1/court-sessions/{id}/reservations": {
+      post: {
+        tags: ["reservations"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        responses: { "201": { $ref: "#/components/responses/CreatedReservation" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/reservations/{reservationId}": {
+      delete: {
+        tags: ["reservations"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/ReservationId" }],
+        requestBody: { required: false, content: { "application/json": { schema: { $ref: "#/components/schemas/Cancel" } } } },
+        responses: { "200": { $ref: "#/components/responses/Reservation" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/court-sessions/{id}/participation": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        responses: { "204": { description: "Admin participation joined" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+      delete: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        responses: { "204": { description: "Admin participation cancelled" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/court-sessions": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/SessionCreate" } } } },
+        responses: { "201": { $ref: "#/components/responses/CourtSession" }, "400": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/court-sessions/{id}/lock": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        responses: { "204": { description: "Ranking order frozen" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/court-sessions/{id}/capacity": {
+      patch: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Capacity" } } } },
+        responses: { "200": { $ref: "#/components/responses/CourtSession" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/court-sessions/{id}/cancel": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        requestBody: { required: false, content: { "application/json": { schema: { $ref: "#/components/schemas/Cancel" } } } },
+        responses: { "204": { description: "Session cancelled and outbox notification queued" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/wallet": {
+      get: {
+        tags: ["wallet"],
+        security: sessionSecurity,
+        responses: { "200": { $ref: "#/components/responses/Wallet" }, "401": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/wallets/{userId}/topup": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, idempotencyHeader, { $ref: "#/components/parameters/UserId" }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WalletTopUp" } } } },
+        responses: { "200": { $ref: "#/components/responses/Wallet" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/check-ins": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, idempotencyHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CheckIn" } } } },
+        responses: { "200": { $ref: "#/components/responses/CheckIn" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/notifications": {
+      get: {
+        tags: ["notifications"],
+        security: sessionSecurity,
+        responses: { "200": { $ref: "#/components/responses/Notifications" }, "401": apiErrorResponse },
+      },
+    },
+    "/api/v1/notifications/{notificationId}/read": {
+      post: {
+        tags: ["notifications"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/NotificationId" }],
+        responses: { "204": { description: "Notification marked read" }, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/notifications": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/NotificationPublish" } } } },
+        responses: { "201": { $ref: "#/components/responses/NotificationPublish" }, "400": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/competitions": {
+      get: {
+        tags: ["competitions"],
+        responses: { "200": { $ref: "#/components/responses/Competitions" } },
+      },
+    },
+    "/api/v1/admin/competitions": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CompetitionCreate" } } } },
+        responses: { "201": { $ref: "#/components/responses/Competition" }, "400": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/competitions/{competitionId}/archive": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/CompetitionId" }],
+        responses: { "204": { description: "Competition archived" }, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/users/{userId}/role": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/UserId" }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/RoleChange" } } } },
+        responses: { "204": { description: "Role changed and audit logged" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/dashboard": {
+      get: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        responses: { "200": { $ref: "#/components/responses/AdminDashboard" }, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/me/avatar/upload-url": {
+      post: {
+        tags: ["auth"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/UploadRequest" } } } },
+        responses: { "200": { $ref: "#/components/responses/SignedUpload" }, "400": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/competitions/{competitionId}/attachment-upload-url": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/CompetitionId" }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/UploadRequest" } } } },
+        responses: { "200": { $ref: "#/components/responses/SignedUpload" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/internal/jobs/no-show": {
+      post: {
+        tags: ["internal"],
+        security: [{ internalJob: [] }],
+        responses: { "200": { $ref: "#/components/responses/NoShowJob" }, "401": apiErrorResponse },
+      },
+    },
+    "/internal/jobs/email": {
+      post: {
+        tags: ["internal"],
+        security: [{ internalJob: [] }],
+        responses: { "200": { $ref: "#/components/responses/EmailJob" }, "401": apiErrorResponse },
+      },
+    },
+  },
+  components: {
+    securitySchemes: {
+      session: { type: "apiKey", in: "cookie", name: "ncu_mis_session" },
+      internalJob: { type: "http", scheme: "bearer" },
+    },
+    parameters: {
+      Id: { name: "id", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 100 } },
+      ReservationId: { name: "reservationId", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 100 } },
+      UserId: { name: "userId", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 100 } },
+      CodeId: { name: "codeId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+      NotificationId: { name: "notificationId", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 100 } },
+      CompetitionId: { name: "competitionId", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 100 } },
+    },
+    responses: {
+      ApiError: { description: "Structured API error envelope", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+      Health: { description: "Healthy", content: { "application/json": { schema: { $ref: "#/components/schemas/Health" } } } },
+      Me: { description: "Current user", content: { "application/json": { schema: { $ref: "#/components/schemas/Me" } } } },
+      Membership: { description: "Membership status", content: { "application/json": { schema: { $ref: "#/components/schemas/Membership" } } } },
+      PremiumCode: { description: "Raw Premium code is returned only once", content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCode" } } } },
+      CourtSession: { description: "Court session", content: { "application/json": { schema: { $ref: "#/components/schemas/CourtSession" } } } },
+      CourtSessions: { description: "Open court sessions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CourtSession" } } } } },
+      Reservation: { description: "Reservation", content: { "application/json": { schema: { $ref: "#/components/schemas/Reservation" } } } },
+      CreatedReservation: { description: "Reservation with one-time opaque QR token", content: { "application/json": { schema: { $ref: "#/components/schemas/CreatedReservation" } } } },
+      Reservations: { description: "Member reservations", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Reservation" } } } } },
+      Wallet: { description: "Wallet and immutable ledger", content: { "application/json": { schema: { $ref: "#/components/schemas/Wallet" } } } },
+      CheckIn: { description: "Check-in and payment result", content: { "application/json": { schema: { $ref: "#/components/schemas/CheckInResult" } } } },
+      Notifications: { description: "In-app notifications", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Notification" } } } } },
+      NotificationPublish: { description: "Published notification summary", content: { "application/json": { schema: { $ref: "#/components/schemas/NotificationPublishResult" } } } },
+      Competition: { description: "Competition", content: { "application/json": { schema: { $ref: "#/components/schemas/Competition" } } } },
+      Competitions: { description: "Published competitions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Competition" } } } } },
+      SignedUpload: { description: "Short-lived signed upload URL", content: { "application/json": { schema: { $ref: "#/components/schemas/SignedUpload" } } } },
+      NoShowJob: { description: "No-show job summary", content: { "application/json": { schema: { $ref: "#/components/schemas/NoShowJob" } } } },
+      EmailJob: { description: "Email delivery batch summary", content: { "application/json": { schema: { $ref: "#/components/schemas/EmailJob" } } } },
+      AdminDashboard: { description: "Admin operational summary", content: { "application/json": { schema: { $ref: "#/components/schemas/AdminDashboard" } } } },
+    },
+    schemas: {
+      ApiError: {
+        type: "object",
+        required: ["error"],
+        properties: {
+          error: {
+            type: "object",
+            required: ["code", "message", "details", "requestId"],
+            properties: {
+              code: { type: "string" },
+              message: { type: "string" },
+              details: { type: "object", additionalProperties: true },
+              requestId: { type: "string" },
+            },
+          },
+        },
+      },
+      Health: { type: "object", required: ["status"], properties: { status: { type: "string", enum: ["ok"] } } },
+      PortalProfile: {
+        type: "object",
+        required: ["identifier", "chineseName", "studentId", "academyRecords", "facultyRecords", "email"],
+        properties: {
+          identifier: { type: "string", nullable: true },
+          chineseName: { type: "string", nullable: true },
+          studentId: { type: "string", nullable: true },
+          academyRecords: { type: "object", nullable: true, additionalProperties: true },
+          facultyRecords: { type: "object", nullable: true, additionalProperties: true },
+          email: { type: "string", format: "email", nullable: true },
+        },
+      },
+      Membership: {
+        type: "object",
+        required: ["tier", "expiresAt"],
+        properties: { tier: { type: "string", enum: ["NORMAL", "PREMIUM"] }, expiresAt: { type: "string", format: "date-time", nullable: true } },
+      },
+      Me: {
+        type: "object",
+        required: ["id", "role", "membership", "portal"],
+        properties: {
+          id: { type: "string" },
+          role: { type: "string", enum: ["MEMBER", "ADMIN"] },
+          membership: { $ref: "#/components/schemas/Membership" },
+          portal: { $ref: "#/components/schemas/PortalProfile" },
+        },
+      },
+      PremiumCodeRedeem: { type: "object", required: ["code"], properties: { code: { type: "string", minLength: 1, maxLength: 128 } } },
+      PremiumCodeCreate: {
+        type: "object",
+        required: ["durationDays"],
+        properties: { durationDays: { type: "integer", minimum: 1, maximum: 3650 }, expiresAt: { type: "string", format: "date-time", nullable: true } },
+      },
+      PremiumCode: {
+        type: "object",
+        required: ["id", "code", "codePrefix", "durationDays", "expiresAt"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          code: { type: "string" },
+          codePrefix: { type: "string" },
+          durationDays: { type: "integer" },
+          expiresAt: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      CourtSession: {
+        type: "object",
+        required: ["id", "startsAt", "endsAt", "courtCount", "capacity", "fee", "status"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          startsAt: { type: "string", format: "date-time" },
+          endsAt: { type: "string", format: "date-time" },
+          courtCount: { type: "integer", minimum: 1 },
+          capacity: { type: "integer", minimum: 1 },
+          fee: { type: "integer", minimum: 0 },
+          status: { type: "string", enum: ["OPEN", "CANCELLED"] },
+        },
+      },
+      Reservation: {
+        type: "object",
+        required: ["id", "bookingGroupId", "courtSessionId", "status", "rank", "waitlistPosition", "startsAt", "endsAt", "fee"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          bookingGroupId: { type: "string", format: "uuid" },
+          courtSessionId: { type: "string", format: "uuid" },
+          status: { type: "string", enum: ["CONFIRMED", "WAITLISTED", "CANCELLED", "CHECKED_IN", "NO_SHOW", "SESSION_CANCELLED"] },
+          rank: { type: "integer", minimum: 1, nullable: true },
+          waitlistPosition: { type: "integer", minimum: 1, nullable: true },
+          startsAt: { type: "string", format: "date-time" },
+          endsAt: { type: "string", format: "date-time" },
+          fee: { type: "integer", minimum: 0 },
+          cancelledAt: { type: "string", format: "date-time" },
+          qrToken: { type: "string", description: "Returned only by a successful reservation creation response" },
+        },
+      },
+      CreatedReservation: {
+        allOf: [
+          { $ref: "#/components/schemas/Reservation" },
+          { type: "object", required: ["qrToken"], properties: { qrToken: { type: "string", minLength: 1 } } },
+        ],
+      },
+      SessionCreate: {
+        type: "object",
+        required: ["startsAt", "endsAt", "courtCount", "capacity", "fee"],
+        properties: {
+          startsAt: { type: "string", format: "date-time" },
+          endsAt: { type: "string", format: "date-time" },
+          courtCount: { type: "integer", minimum: 1, maximum: 100 },
+          capacity: { type: "integer", minimum: 1, maximum: 1000 },
+          fee: { type: "integer", minimum: 0, maximum: 1000000 },
+        },
+      },
+      Capacity: { type: "object", required: ["capacity"], properties: { capacity: { type: "integer", minimum: 1, maximum: 1000 } } },
+      Cancel: { type: "object", properties: { reason: { type: "string", maxLength: 200 } } },
+      WalletTransaction: {
+        type: "object",
+        required: ["id", "amount", "balanceAfter", "type", "reason", "createdAt"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          amount: { type: "integer" },
+          balanceAfter: { type: "integer", minimum: 0 },
+          type: { type: "string" },
+          reason: { type: "string", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+        },
+      },
+      Wallet: {
+        type: "object",
+        required: ["balance", "transactions"],
+        properties: { balance: { type: "integer", minimum: 0 }, transactions: { type: "array", items: { $ref: "#/components/schemas/WalletTransaction" } } },
+      },
+      WalletTopUp: { type: "object", required: ["amount"], properties: { amount: { type: "integer", minimum: 1, maximum: 1000000 }, reason: { type: "string", maxLength: 200 } } },
+      CheckIn: {
+        type: "object",
+        required: ["qrToken"],
+        properties: { qrToken: { type: "string", minLength: 1, maxLength: 512 }, reservationIds: { type: "array", maxItems: 100, items: { type: "string", maxLength: 100 } } },
+      },
+      CheckInResult: {
+        type: "object",
+        required: ["checkInIds", "method", "tokenAmount", "cashAmount", "nextBalance"],
+        properties: {
+          checkInIds: { type: "array", items: { type: "string", format: "uuid" } },
+          method: { type: "string", enum: ["TOKEN", "CASH", "ADMIN_EXEMPT"] },
+          tokenAmount: { type: "integer", minimum: 0 },
+          cashAmount: { type: "integer", minimum: 0 },
+          nextBalance: { type: "integer", minimum: 0 },
+        },
+      },
+      Notification: {
+        type: "object",
+        required: ["id", "title", "body", "important", "createdAt", "readAt"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          title: { type: "string" },
+          body: { type: "string" },
+          important: { type: "boolean" },
+          createdAt: { type: "string", format: "date-time" },
+          readAt: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      NotificationPublish: {
+        type: "object",
+        required: ["audience", "title", "body"],
+        properties: {
+          audience: { type: "string", enum: ["ALL_USERS", "PREMIUM_MEMBERS", "NORMAL_MEMBERS", "SESSION_RESERVERS", "INDIVIDUAL"] },
+          individualUserId: { type: "string" },
+          courtSessionId: { type: "string" },
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          body: { type: "string", minLength: 1, maxLength: 10000 },
+          important: { type: "boolean", default: false },
+        },
+      },
+      NotificationPublishResult: { type: "object", required: ["id", "recipientCount"], properties: { id: { type: "string", format: "uuid" }, recipientCount: { type: "integer", minimum: 0 } } },
+      Competition: {
+        type: "object",
+        required: ["id", "title", "category", "description", "startsAt", "location", "registrationUrl", "coverObjectPath", "publishedAt", "archivedAt"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          title: { type: "string" },
+          category: { type: "string" },
+          description: { type: "string" },
+          startsAt: { type: "string", format: "date-time" },
+          location: { type: "string", nullable: true },
+          registrationUrl: { type: "string", format: "uri", nullable: true },
+          coverObjectPath: { type: "string", nullable: true },
+          publishedAt: { type: "string", format: "date-time", nullable: true },
+          archivedAt: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      CompetitionCreate: {
+        type: "object",
+        required: ["title", "category", "description", "startsAt"],
+        properties: {
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          category: { type: "string", minLength: 1, maxLength: 100 },
+          description: { type: "string", minLength: 1, maxLength: 20000 },
+          startsAt: { type: "string", format: "date-time" },
+          location: { type: "string", maxLength: 200 },
+          registrationUrl: { type: "string", maxLength: 2000, format: "uri" },
+          publish: { type: "boolean", default: false },
+        },
+      },
+      RoleChange: { type: "object", required: ["role"], properties: { role: { type: "string", enum: ["MEMBER", "ADMIN"] } } },
+      UploadRequest: {
+        type: "object",
+        required: ["fileName", "contentType", "sizeBytes"],
+        properties: {
+          fileName: { type: "string", minLength: 1, maxLength: 200 },
+          contentType: { type: "string", enum: ["image/jpeg", "image/png", "image/webp", "application/pdf"] },
+          sizeBytes: { type: "integer", minimum: 1, maximum: 5242880 },
+        },
+      },
+      SignedUpload: {
+        type: "object",
+        required: ["objectPath", "uploadUrl", "expiresAt"],
+        properties: { objectPath: { type: "string" }, uploadUrl: { type: "string", format: "uri" }, expiresAt: { type: "string", format: "date-time" } },
+      },
+      NoShowJob: {
+        type: "object",
+        required: ["scanned", "changed", "penaltiesCreated"],
+        properties: { scanned: { type: "integer", minimum: 0 }, changed: { type: "integer", minimum: 0 }, penaltiesCreated: { type: "integer", minimum: 0 } },
+      },
+      EmailJob: {
+        type: "object",
+        required: ["scanned", "sent", "failed"],
+        properties: { scanned: { type: "integer", minimum: 0 }, sent: { type: "integer", minimum: 0 }, failed: { type: "integer", minimum: 0 } },
+      },
+      AdminDashboard: {
+        type: "object",
+        required: ["users", "courtSessions", "reservations", "activePenalties", "pendingOutboxJobs"],
+        properties: {
+          users: { type: "object", required: ["total", "admins", "premium"], properties: { total: { type: "integer" }, admins: { type: "integer" }, premium: { type: "integer" } } },
+          courtSessions: { type: "object", required: ["open", "upcoming"], properties: { open: { type: "integer" }, upcoming: { type: "integer" } } },
+          reservations: { type: "object", required: ["confirmed", "waitlisted"], properties: { confirmed: { type: "integer" }, waitlisted: { type: "integer" } } },
+          activePenalties: { type: "integer" },
+          pendingOutboxJobs: { type: "integer" },
+        },
+      },
+    },
+  },
+} as const;
