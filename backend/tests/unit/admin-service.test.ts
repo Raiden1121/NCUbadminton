@@ -7,6 +7,7 @@ describe("admin role service", () => {
     const service = createAdminApplication({
       store: {
         changeRole: async (input) => { received = input; },
+        listUsers: async () => [],
         getDashboard: async () => ({
           users: { total: 0, admins: 0, premium: 0 },
           courtSessions: { open: 0, upcoming: 0 },

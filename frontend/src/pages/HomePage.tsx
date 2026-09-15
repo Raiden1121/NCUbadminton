@@ -3,17 +3,7 @@ import type { Notification, Reservation } from "@ncu-mis-badminton/api-contract"
 import { Link } from "react-router-dom";
 import { getMyReservations, getNotifications, getWallet, listCompetitions } from "../lib/api-client.js";
 import { useCurrentUser } from "../lib/current-user.js";
-import type { MeResponse } from "@ncu-mis-badminton/api-contract";
-
-function formatMembership(me: MeResponse): { label: string; detail: string } {
-  if (me.membership.tier === "PREMIUM") {
-    const expiry = me.membership.expiresAt
-      ? new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))
-      : "未設定到期日";
-    return { label: "Premium 會員", detail: `有效至 ${expiry}` };
-  }
-  return { label: "一般會員", detail: "可使用社團基本服務" };
-}
+import { getAccountStatus } from "../lib/account-status.js";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
 const timeFormatter = new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit" });
@@ -49,7 +39,7 @@ export function HomePage() {
   const walletQuery = useQuery({ queryKey: ["wallet"], queryFn: () => getWallet() });
   const notificationsQuery = useQuery({ queryKey: ["notifications"], queryFn: () => getNotifications() });
   const competitionsQuery = useQuery({ queryKey: ["competitions"], queryFn: () => listCompetitions() });
-  const membership = cached ? formatMembership(cached) : { label: "會員", detail: "登入狀態確認中" };
+  const accountStatus = cached ? getAccountStatus(cached) : { roleLabel: "會員", membershipLabel: "會員", membershipDetail: "登入狀態確認中" };
   const displayName = cached?.portal.chineseName || cached?.portal.identifier || "球友";
   const now = new Date();
   const weekStart = startOfCurrentWeek(now);
@@ -78,13 +68,16 @@ export function HomePage() {
       <section className="hero-card">
         <div className="hero-card-copy">
           <span className="card-kicker">MEMBERSHIP STATUS</span>
-          <h3>{membership.label}</h3>
-          <p>{membership.detail}</p>
+          <div className="account-status-heading">
+            <h3>{accountStatus.membershipLabel}</h3>
+            {cached?.role === "ADMIN" && <span className="account-role-badge">{accountStatus.roleLabel}</span>}
+          </div>
+          <p>{accountStatus.membershipDetail}</p>
           <Link className="text-link" to="/profile">查看會員資料 <span aria-hidden="true">→</span></Link>
         </div>
         <div className="hero-card-badge" aria-hidden="true">
           <span>NCU</span>
-          <strong>{cached?.membership.tier === "PREMIUM" ? "P" : "M"}</strong>
+          <strong>{cached?.role === "ADMIN" ? "A" : cached?.membership.tier === "PREMIUM" ? "P" : "M"}</strong>
           <small>BADMINTON</small>
         </div>
       </section>

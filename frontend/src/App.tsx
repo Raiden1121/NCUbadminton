@@ -12,6 +12,7 @@ import { WalletPage } from "./pages/WalletPage.js";
 import { NotificationsPage } from "./pages/NotificationsPage.js";
 import { AdminDashboardPage } from "./pages/AdminDashboardPage.js";
 import { CompetitionsPage } from "./pages/CompetitionsPage.js";
+import { AdminOperationsPage } from "./pages/AdminOperationsPage.js";
 
 function ProtectedLayout() {
   const meQuery = useCurrentUser();
@@ -47,10 +48,18 @@ function AuthenticatedLayout({ me }: { me: MeResponse }) {
   }
 
   return (
-    <AppShell me={me} onLogout={() => void handleLogout()}>
-      <Outlet />
+    <AppShell me={me}>
+      <Outlet context={{ onLogout: () => void handleLogout() }} />
     </AppShell>
   );
+}
+
+function AdminOnlyLayout() {
+  const meQuery = useCurrentUser();
+
+  if (meQuery.isPending) return <LoadingScreen />;
+  if (meQuery.data?.role !== "ADMIN") return <Navigate to="/" replace />;
+  return <Outlet />;
 }
 
 function LoadingScreen() {
@@ -113,7 +122,10 @@ export default function App() {
         <Route path="/competitions" element={<CompetitionsPage />} />
         <Route path="/wallet" element={<WalletPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
-        <Route path="/admin" element={<AdminDashboardPage />} />
+        <Route element={<AdminOnlyLayout />}>
+          <Route path="/admin" element={<AdminDashboardPage />} />
+          <Route path="/admin/operations" element={<AdminOperationsPage />} />
+        </Route>
         <Route path="/profile" element={<ProfilePage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />

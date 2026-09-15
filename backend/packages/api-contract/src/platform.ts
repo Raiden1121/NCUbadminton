@@ -73,6 +73,24 @@ export const adminDashboardSchema = z.object({
   pendingOutboxJobs: z.number().int().nonnegative(),
 });
 
+export const adminUserSchema = z.object({
+  id: z.string(),
+  role: z.enum(["MEMBER", "ADMIN"]),
+  membershipTier: z.enum(["NORMAL", "PREMIUM"]),
+  displayName: z.string().nullable(),
+  portalIdentifier: z.string().nullable(),
+  chineseName: z.string().nullable(),
+  studentId: z.string().nullable(),
+  email: z.string().email().nullable(),
+});
+
+export const adminUsersSchema = z.array(adminUserSchema);
+
+export const notificationPublishResultSchema = z.object({
+  id: z.string(),
+  recipientCount: z.number().int().nonnegative(),
+});
+
 export type CourtSession = z.infer<typeof courtSessionSchema>;
 export type Reservation = z.infer<typeof reservationSchema>;
 export type WalletResponse = z.infer<typeof walletResponseSchema>;
@@ -80,3 +98,5 @@ export type Notification = z.infer<typeof notificationSchema>;
 export type Competition = z.infer<typeof competitionSchema>;
 export type CheckInResponse = z.infer<typeof checkInResponseSchema>;
 export type AdminDashboard = z.infer<typeof adminDashboardSchema>;
+export type AdminUser = z.infer<typeof adminUserSchema>;
+export type NotificationPublishResult = z.infer<typeof notificationPublishResultSchema>;

@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { AppError } from "../../../lib/errors.js";
-import type { AdminApplication, AdminDashboardView, AdminRole, AdminStore } from "../application/admin-service.js";
+import type { AdminApplication, AdminDashboardView, AdminRole, AdminStore, AdminUserView } from "../application/admin-service.js";
 
 export class PrismaAdminStore implements AdminStore, AdminApplication {
   constructor(private readonly prisma: PrismaClient) {}
@@ -34,7 +34,7 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       this.prisma.user.count(),
       this.prisma.user.count({ where: { role: "ADMIN" } }),
       this.prisma.membership.count({ where: { tier: "PREMIUM", premiumExpiresAt: { gt: now } } }),
-      this.prisma.courtSession.count({ where: { status: "OPEN" } }),
+      this.prisma.courtSession.count({ where: { status: "OPEN", startsAt: { gte: now } } }),
       this.prisma.courtSession.count({ where: { status: "OPEN", startsAt: { gte: now } } }),
       this.prisma.reservation.count({ where: { status: "CONFIRMED" } }),
       this.prisma.reservation.count({ where: { status: "WAITLISTED" } }),
@@ -48,5 +48,40 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       activePenalties,
       pendingOutboxJobs,
     };
+  }
+
+  async listUsers(input: { search?: string } = {}): Promise<AdminUserView[]> {
+    const now = new Date();
+    const search = input.search?.trim();
+    const where = search
+      ? {
+          OR: [
+            { displayName: { contains: search, mode: "insensitive" as const } },
+            { portalIdentity: { is: { identifier: { contains: search, mode: "insensitive" as const } } } },
+            { portalIdentity: { is: { chineseName: { contains: search, mode: "insensitive" as const } } } },
+            { portalIdentity: { is: { studentId: { contains: search, mode: "insensitive" as const } } } },
+            { portalIdentity: { is: { email: { contains: search, mode: "insensitive" as const } } } },
+          ],
+        }
+      : {};
+    const users = await this.prisma.user.findMany({
+      where,
+      include: { portalIdentity: true, membership: true },
+      orderBy: { createdAt: "asc" },
+      take: 50,
+    });
+
+    return users.map((user) => ({
+      id: user.id,
+      role: user.role,
+      membershipTier: user.membership?.tier === "PREMIUM" && user.membership.premiumExpiresAt !== null && user.membership.premiumExpiresAt > now
+        ? "PREMIUM"
+        : "NORMAL",
+      displayName: user.displayName,
+      portalIdentifier: user.portalIdentity?.identifier ?? null,
+      chineseName: user.portalIdentity?.chineseName ?? null,
+      studentId: user.portalIdentity?.studentId ?? null,
+      email: user.portalIdentity?.email ?? null,
+    }));
   }
 }

@@ -82,6 +82,16 @@ function competitionApp(): CompetitionApplication {
 
 function adminApp(): AdminApplication {
   return {
+    listUsers: async () => [{
+      id: "user-1",
+      role: "MEMBER",
+      membershipTier: "NORMAL",
+      displayName: null,
+      portalIdentifier: "ray",
+      chineseName: "陳宇睿",
+      studentId: null,
+      email: null,
+    }],
     changeRole: async () => undefined,
     getDashboard: async () => ({
       users: { total: 4, admins: 1, premium: 2 },
@@ -155,6 +165,24 @@ describe("wallet and notification API", () => {
     const response = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard", headers: { cookie: "ncu_mis_session=session" } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ users: { total: 4 }, reservations: { waitlisted: 1 } });
+  });
+
+  it("lists searchable admin users only to an admin session", async () => {
+    app = await buildApp({ config, auth: auth("ADMIN"), admin: adminApp() });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/users?search=ray",
+      headers: { cookie: "ncu_mis_session=session" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([expect.objectContaining({ id: "user-1", portalIdentifier: "ray" })]);
+  });
+
+  it("rejects admin user lookup for a member session", async () => {
+    app = await buildApp({ config, auth: auth(), admin: adminApp() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/admin/users", headers: { cookie: "ncu_mis_session=session" } });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("ADMIN_REQUIRED");
   });
 
   it("protects the scheduler no-show endpoint with the internal job token", async () => {

@@ -166,6 +166,7 @@ const competitionCreateSchema = z.object({
 });
 const competitionIdParamSchema = z.object({ competitionId: z.string().min(1).max(100) });
 const userIdParamSchema = z.object({ userId: z.string().min(1).max(100) });
+const adminUserQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
 const roleBodySchema = z.object({ role: z.enum(["MEMBER", "ADMIN"]) });
 const uploadRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
@@ -598,6 +599,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
   }
 
   if (admin) {
+    app.get("/api/v1/admin/users", async (request) => {
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const query = adminUserQuerySchema.parse(request.query ?? {});
+      return admin.listUsers(query.search ? { search: query.search } : {});
+    });
+
     app.get("/api/v1/admin/dashboard", async (request) => {
       const actor = await requireUser(request, config, auth);
       requireAdmin(actor);

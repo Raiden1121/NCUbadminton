@@ -10,14 +10,27 @@ export interface AdminDashboardView {
   pendingOutboxJobs: number;
 }
 
+export interface AdminUserView {
+  id: string;
+  role: AdminRole;
+  membershipTier: "NORMAL" | "PREMIUM";
+  displayName: string | null;
+  portalIdentifier: string | null;
+  chineseName: string | null;
+  studentId: string | null;
+  email: string | null;
+}
+
 export interface AdminStore {
   changeRole(input: { actorAdminId: string; targetUserId: string; role: AdminRole }): Promise<void>;
   getDashboard(): Promise<AdminDashboardView>;
+  listUsers(input?: { search?: string }): Promise<AdminUserView[]>;
 }
 
 export interface AdminApplication {
   changeRole(input: { actorAdminId: string; targetUserId: string; role: AdminRole }): Promise<void>;
   getDashboard(): Promise<AdminDashboardView>;
+  listUsers(input?: { search?: string }): Promise<AdminUserView[]>;
 }
 
 export function createAdminApplication(input: { store: AdminStore }): AdminApplication {
@@ -29,5 +42,6 @@ export function createAdminApplication(input: { store: AdminStore }): AdminAppli
       return input.store.changeRole(value);
     },
     getDashboard: () => input.store.getDashboard(),
+    listUsers: (value) => input.store.listUsers(value),
   };
 }

@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { getAccountStatus } from "../src/lib/account-status.js";
+
+describe("account status presentation", () => {
+  it("shows the admin role while preserving the normal membership tier", () => {
+    expect(getAccountStatus({
+      role: "ADMIN",
+      membership: { tier: "NORMAL", expiresAt: null },
+    })).toEqual({
+      roleLabel: "管理員",
+      membershipLabel: "一般會員",
+      membershipDetail: "可使用社團基本服務",
+    });
+  });
+
+  it("shows the premium membership expiry for a member", () => {
+    expect(getAccountStatus({
+      role: "MEMBER",
+      membership: { tier: "PREMIUM", expiresAt: "2026-10-15T00:00:00.000Z" },
+    })).toMatchObject({ roleLabel: "會員", membershipLabel: "Premium 會員" });
+  });
+});

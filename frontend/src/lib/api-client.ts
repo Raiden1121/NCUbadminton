@@ -1,6 +1,7 @@
 import {
   apiErrorSchema,
   adminDashboardSchema,
+  adminUsersSchema,
   competitionSchema,
   courtSessionSchema,
   meResponseSchema,
@@ -14,6 +15,9 @@ import {
   type Reservation,
   type WalletResponse,
   type AdminDashboard,
+  type AdminUser,
+  notificationPublishResultSchema,
+  type NotificationPublishResult,
 } from "@ncu-mis-badminton/api-contract";
 import { z } from "zod";
 
@@ -193,4 +197,76 @@ export async function listCompetitions(baseUrl = configuredBaseUrl()): Promise<C
 
 export async function getAdminDashboard(baseUrl = configuredBaseUrl()): Promise<AdminDashboard> {
   return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/dashboard`, adminDashboardSchema);
+}
+
+export async function getAdminUsers(search = "", baseUrl = configuredBaseUrl()): Promise<AdminUser[]> {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set("search", search.trim());
+  const query = params.toString();
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/users${query ? `?${query}` : ""}`, adminUsersSchema);
+}
+
+export interface AdminCourtSessionInput {
+  startsAt: string;
+  endsAt: string;
+  courtCount: number;
+  capacity: number;
+  fee: number;
+}
+
+export async function createAdminCourtSession(input: AdminCourtSessionInput, baseUrl = configuredBaseUrl()): Promise<CourtSession> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions`, courtSessionSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export interface AdminCompetitionInput {
+  title: string;
+  category: string;
+  description: string;
+  startsAt: string;
+  location?: string;
+  registrationUrl?: string;
+  publish: boolean;
+}
+
+export async function createAdminCompetition(input: AdminCompetitionInput, baseUrl = configuredBaseUrl()): Promise<Competition> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/competitions`, competitionSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export interface AdminWalletTopUpInput {
+  amount: number;
+  reason?: string;
+}
+
+export async function topUpAdminWallet(userId: string, input: AdminWalletTopUpInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<WalletResponse> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/${encodeURIComponent(userId)}/topup`, walletResponseSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export type AdminNotificationAudience = "ALL_USERS" | "PREMIUM_MEMBERS" | "NORMAL_MEMBERS" | "INDIVIDUAL";
+
+export interface AdminNotificationInput {
+  audience: AdminNotificationAudience;
+  individualUserId?: string;
+  title: string;
+  body: string;
+  important: boolean;
+}
+
+export async function publishAdminNotification(input: AdminNotificationInput, baseUrl = configuredBaseUrl()): Promise<NotificationPublishResult> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/notifications`, notificationPublishResultSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }

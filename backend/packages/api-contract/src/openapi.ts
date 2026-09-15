@@ -271,6 +271,14 @@ export const openApiDocument = {
         responses: { "204": { description: "Role changed and audit logged" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
+    "/api/v1/admin/users": {
+      get: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [{ name: "search", in: "query", required: false, schema: { type: "string", maxLength: 100 } }],
+        responses: { "200": { $ref: "#/components/responses/AdminUsers" }, "403": apiErrorResponse },
+      },
+    },
     "/api/v1/admin/dashboard": {
       get: {
         tags: ["admin"],
@@ -345,6 +353,7 @@ export const openApiDocument = {
       NoShowJob: { description: "No-show job summary", content: { "application/json": { schema: { $ref: "#/components/schemas/NoShowJob" } } } },
       EmailJob: { description: "Email delivery batch summary", content: { "application/json": { schema: { $ref: "#/components/schemas/EmailJob" } } } },
       AdminDashboard: { description: "Admin operational summary", content: { "application/json": { schema: { $ref: "#/components/schemas/AdminDashboard" } } } },
+      AdminUsers: { description: "Users available for admin operations", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/AdminUser" } } } } },
     },
     schemas: {
       ApiError: {
@@ -579,6 +588,20 @@ export const openApiDocument = {
           reservations: { type: "object", required: ["confirmed", "waitlisted"], properties: { confirmed: { type: "integer" }, waitlisted: { type: "integer" } } },
           activePenalties: { type: "integer" },
           pendingOutboxJobs: { type: "integer" },
+        },
+      },
+      AdminUser: {
+        type: "object",
+        required: ["id", "role", "membershipTier", "displayName", "portalIdentifier", "chineseName", "studentId", "email"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          role: { type: "string", enum: ["MEMBER", "ADMIN"] },
+          membershipTier: { type: "string", enum: ["NORMAL", "PREMIUM"] },
+          displayName: { type: "string", nullable: true },
+          portalIdentifier: { type: "string", nullable: true },
+          chineseName: { type: "string", nullable: true },
+          studentId: { type: "string", nullable: true },
+          email: { type: "string", format: "email", nullable: true },
         },
       },
     },
