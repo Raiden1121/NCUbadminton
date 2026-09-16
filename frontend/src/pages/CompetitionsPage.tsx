@@ -6,7 +6,6 @@ const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
   year: "numeric",
   month: "long",
   day: "numeric",
-  weekday: "short",
 });
 
 function errorMessage(error: unknown): string {

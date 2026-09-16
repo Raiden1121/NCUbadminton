@@ -131,6 +131,7 @@ describe("web API client", () => {
 
   it("loads admin dashboard details and audit logs", async () => {
     const details = { section: "USERS", users: [], sessions: [], reservations: [], penalties: [] };
+    const sessionDetails = { section: "SESSIONS", users: [], sessions: [{ id: "session-1", startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T12:00:00.000Z", courtCount: 2, capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 }, status: "OPEN" as const }], reservations: [], penalties: [] };
     const auditLogs = [{
       id: "audit-1",
       action: "CASH_LEDGER_CREATE",
@@ -145,12 +146,15 @@ describe("web API client", () => {
     }];
     const fetcher = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify(details), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(sessionDetails), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify(auditLogs), { status: 200 }));
 
     await expect(getAdminDashboardDetails("RESERVATIONS", "http://localhost:3000")).resolves.toEqual(details);
+    await expect(getAdminDashboardDetails("SESSIONS", "http://localhost:3000")).resolves.toEqual(sessionDetails);
     await expect(getAdminAuditLogs({ entityType: "CashLedgerEntry" }, "http://localhost:3000")).resolves.toEqual(auditLogs);
     expect(fetcher).toHaveBeenNthCalledWith(1, "http://localhost:3000/api/v1/admin/dashboard/details?section=RESERVATIONS", { credentials: "include" });
-    expect(fetcher).toHaveBeenNthCalledWith(2, "http://localhost:3000/api/v1/admin/audit-logs?entityType=CashLedgerEntry", { credentials: "include" });
+    expect(fetcher).toHaveBeenNthCalledWith(2, "http://localhost:3000/api/v1/admin/dashboard/details?section=SESSIONS", { credentials: "include" });
+    expect(fetcher).toHaveBeenNthCalledWith(3, "http://localhost:3000/api/v1/admin/audit-logs?entityType=CashLedgerEntry", { credentials: "include" });
   });
 
   it("creates an admin court session with CSRF protection", async () => {

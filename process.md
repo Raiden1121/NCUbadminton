@@ -222,7 +222,45 @@ http://localhost:5173/admin/operations
 
 使用會員登入時，手機底部導覽只顯示「首頁、場地預約、錢包、個人資料」，不顯示比賽公告；社團通知從右上角鈴鐺查看。
 
-## 九、Gmail SMTP 測試
+## 九、Admin 查看稽核、付款與預約紀錄
+
+Admin 登入後，在「管理總覽」點擊會員、近期開放場次、已確認預約或有效 Penalty 統計卡，即可開啟詳細明細。點擊單一場次的紀錄按鈕，會看到該場次的預約、付款、報到、管理員參與與稽核紀錄。
+
+後端提供以下唯讀 API；都需要 Admin 的 HttpOnly session cookie，不能用一般會員帳號查詢：
+
+```text
+GET /api/v1/admin/dashboard/details?section=USERS
+GET /api/v1/admin/dashboard/details?section=SESSIONS
+GET /api/v1/admin/dashboard/details?section=RESERVATIONS
+GET /api/v1/admin/dashboard/details?section=PENALTIES
+GET /api/v1/admin/court-sessions/<SESSION_ID>/details
+GET /api/v1/admin/users/<USER_ID>/activity
+GET /api/v1/admin/audit-logs?entityType=CashLedgerEntry&limit=100
+```
+
+若要直接用 curl，先在瀏覽器 DevTools 取得目前登入的 session cookie，再替換 `<ADMIN_SESSION_COOKIE>`；不要把真實 cookie 寫進 Git 或貼到公開環境：
+
+```bash
+curl -i -H 'Cookie: ncu_mis_session=<ADMIN_SESSION_COOKIE>' \
+  'http://localhost:3000/api/v1/admin/court-sessions/<SESSION_ID>/details'
+
+curl -i -H 'Cookie: ncu_mis_session=<ADMIN_SESSION_COOKIE>' \
+  'http://localhost:3000/api/v1/admin/audit-logs?limit=100'
+```
+
+付款與預約的關聯明細以場次 API 或會員 activity API 查看；現金帳的更正／作廢不會實體刪除，原紀錄、replacement 關聯與 AuditLog 都會保留。若要以資料庫工具檢視完整資料，可執行：
+
+```bash
+npm --workspace backend run db:studio
+```
+
+場次與比賽過期後由 cleanup job 每 10 分鐘自動處理；前台與管理摘要也會立即排除過期項目。若要在本機立即執行一次：
+
+```bash
+npm --workspace backend run job:cleanup
+```
+
+## 十、Gmail SMTP 測試
 
 確認 .env 已填入 GMAIL_SMTP_USER、GMAIL_SMTP_APP_PASSWORD 與 EMAIL_FROM 後，執行：
 
@@ -244,7 +282,7 @@ npm --workspace backend run job:email
 
 此指令會處理目前待寄送的 Email 工作；本機不需要另外啟動常駐 worker。
 
-## 十、停止服務
+## 十一、停止服務
 
 Frontend 與 Backend 的 Terminal 分別按下 Control + C。
 
@@ -260,7 +298,7 @@ docker compose stop postgres
 docker compose start postgres
 ```
 
-## 十一、常見錯誤
+## 十二、常見錯誤
 
 ### Bind for PostgreSQL port failed: port is already allocated
 
@@ -317,7 +355,7 @@ npm --workspace backend run db:deploy
 
 確認輸入的是 Admin 剛產生的完整明碼，而不是 `codePrefix`。入會碼建立滿 7 天、已兌換或已撤銷都不能再使用。Premium 兌換另外需要 Portal 同步到有效且可辨識的預計畢業日；角色型入會碼只改角色，不會把會員資格變成 Premium。
 
-## 十二、完整自動驗證
+## 十三、完整自動驗證
 
 在不啟動開發伺服器的情況下，執行：
 
@@ -335,4 +373,9 @@ npm --workspace backend run smoke:db
 
 預期輸出包含 `premiumTier: "PREMIUM"`、`walletBalance: 100`、`paymentMethod: "TOKEN"` 與 `retryCheckInIdsEqual: true`。
 
-npm --workspace backend run db:studio 看資料庫
+要以 Prisma Studio 查看資料庫：
+
+```bash
+npm --workspace backend run db:studio
+```
+```

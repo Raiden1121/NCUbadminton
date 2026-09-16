@@ -280,6 +280,20 @@ no_show_job = gcp.cloudscheduler.Job(
     ),
 )
 
+cleanup_job = gcp.cloudscheduler.Job(
+    "cleanup-job",
+    project=project_id,
+    region=region,
+    schedule="*/10 * * * *",
+    time_zone="Asia/Taipei",
+    http_target=gcp.cloudscheduler.JobHttpTargetArgs(
+        uri=api.uri.apply(lambda uri: f"{uri}/internal/jobs/cleanup"),
+        http_method="POST",
+        headers=internal_job_token.apply(lambda token: {"authorization": f"Bearer {token}"}),
+        oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
+    ),
+)
+
 error_alert = gcp.monitoring.AlertPolicy(
     "api-5xx-alert",
     project=project_id,
@@ -311,4 +325,5 @@ pulumi.export("cloudSqlInstanceConnectionName", database.connection_name)
 pulumi.export("uploadsBucket", uploads.name)
 pulumi.export("notificationQueue", tasks.name)
 pulumi.export("noShowJob", no_show_job.name)
+pulumi.export("cleanupJob", cleanup_job.name)
 pulumi.export("enabledServices", [service.service for service in enabled_services])

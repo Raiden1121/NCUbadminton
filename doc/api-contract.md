@@ -53,8 +53,10 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 | --- | --- | --- |
 | POST | `/api/v1/admin/users/:userId/role` | role update + audit |
 | POST | `/api/v1/admin/premium-codes` | raw code shown once + audit |
+| POST | `/api/v1/admin/premium-codes/batch` | 1–50 raw codes shown once + audit |
 | POST | `/api/v1/admin/premium-codes/:codeId/revoke` | revoke unused code |
 | POST | `/api/v1/admin/court-sessions` | create session |
+| PATCH | `/api/v1/admin/court-sessions/:id` | edit a future unlocked session |
 | POST | `/api/v1/admin/court-sessions/:id/lock` | freeze ranking |
 | PATCH | `/api/v1/admin/court-sessions/:id/capacity` | frozen-order capacity change |
 | POST | `/api/v1/admin/court-sessions/:id/cancel` | cancel session + outbox job |
@@ -63,11 +65,18 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 | GET | `/api/v1/admin/accounting/summary` | current/ranged cash income, expense and balance |
 | GET | `/api/v1/admin/accounting/entries` | current/ranged cash ledger entries |
 | POST | `/api/v1/admin/accounting/entries` | record Token top-up, ball purchase, court rental or other cash entry |
+| POST | `/api/v1/admin/accounting/entries/:entryId/void` | void a cash entry and reverse Token top-up when applicable |
+| POST | `/api/v1/admin/accounting/entries/:entryId/correct` | void original and create an audited replacement entry |
 | POST | `/api/v1/admin/notifications` | audience notification + outbox |
 | POST | `/api/v1/admin/competitions` | create/publish competition |
+| PATCH | `/api/v1/admin/competitions/:competitionId` | edit a future competition |
 | POST | `/api/v1/admin/competitions/:competitionId/archive` | archive competition |
 | POST | `/api/v1/admin/competitions/:competitionId/attachment-upload-url` | signed upload URL |
 | GET | `/api/v1/admin/dashboard` | aggregate operational counts |
+| GET | `/api/v1/admin/dashboard/details?section=...` | users, sessions, reservations or active penalties |
+| GET | `/api/v1/admin/court-sessions/:id/details` | reservations, payments, check-ins and session audit |
+| GET | `/api/v1/admin/users/:userId/activity` | member reservations, payments, wallet and audit activity |
+| GET | `/api/v1/admin/audit-logs` | filtered admin audit records |
 
 `/api/v1/me` 與 `/api/v1/membership` 的 membership 會包含可為 null 的 `expectedGraduationAt`。Premium 的有效資格取資料庫資格到期日與 Portal 預計畢業日較早者；畢業後回到 `NORMAL`。
 
@@ -83,5 +92,6 @@ These endpoints are not browser APIs. They require `Authorization: Bearer <INTER
 | --- | --- | --- |
 | POST | `/internal/jobs/no-show` | scans eligible reservations and creates idempotent violations/penalties |
 | POST | `/internal/jobs/email` | claims and delivers pending important-notification emails |
+| POST | `/internal/jobs/cleanup` | archives ended sessions and competitions while retaining history |
 
 Important in-app notifications create a `NotificationDelivery` row. Rows without a usable email are marked `SKIPPED_NO_EMAIL`; Gmail SMTP failures retry with an expiring processing lease and exponential backoff. Normal notifications stay in-app and do not enqueue email.

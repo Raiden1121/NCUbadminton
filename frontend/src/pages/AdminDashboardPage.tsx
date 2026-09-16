@@ -57,6 +57,7 @@ export function AdminDashboardPage() {
   const [editingSession, setEditingSession] = useState<CourtSession | null>(null);
   const [editingCompetition, setEditingCompetition] = useState<Competition | null>(null);
   const [editingCashEntry, setEditingCashEntry] = useState<CashLedgerEntry | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const dashboardQuery = useQuery({ queryKey: ["admin-dashboard"], queryFn: () => getAdminDashboard() });
   const detailQuery = useQuery({ queryKey: ["admin-dashboard-details", detailSection], queryFn: () => getAdminDashboardDetails(detailSection!), enabled: detailSection !== null });
@@ -72,12 +73,36 @@ export function AdminDashboardPage() {
     ]);
   }
 
-  const sessionUpdateMutation = useMutation({ mutationFn: ({ id, input }: { id: string; input: AdminCourtSessionInput }) => updateAdminCourtSession(id, input), onSuccess: async () => { setEditingSession(null); await refreshAdminData(); } });
-  const sessionArchiveMutation = useMutation({ mutationFn: (id: string) => archiveAdminCourtSession(id), onSuccess: refreshAdminData });
-  const competitionUpdateMutation = useMutation({ mutationFn: ({ id, input }: { id: string; input: AdminCompetitionInput }) => updateAdminCompetition(id, input), onSuccess: async () => { setEditingCompetition(null); await refreshAdminData(); } });
-  const competitionArchiveMutation = useMutation({ mutationFn: (id: string) => archiveAdminCompetition(id), onSuccess: refreshAdminData });
-  const cashVoidMutation = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => voidAdminCashEntry(id, reason), onSuccess: refreshAdminData });
-  const cashCorrectionMutation = useMutation({ mutationFn: ({ id, input }: { id: string; input: AdminCashCorrectionInput }) => correctAdminCashEntry(id, input, globalThis.crypto.randomUUID()), onSuccess: async () => { setEditingCashEntry(null); await refreshAdminData(); } });
+  const sessionUpdateMutation = useMutation({
+    mutationFn: ({ id, input }: { id: string; input: AdminCourtSessionInput }) => updateAdminCourtSession(id, input),
+    onSuccess: async () => { setActionError(null); setEditingSession(null); await refreshAdminData(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
+  const sessionArchiveMutation = useMutation({
+    mutationFn: (id: string) => archiveAdminCourtSession(id),
+    onSuccess: async () => { setActionError(null); await refreshAdminData(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
+  const competitionUpdateMutation = useMutation({
+    mutationFn: ({ id, input }: { id: string; input: AdminCompetitionInput }) => updateAdminCompetition(id, input),
+    onSuccess: async () => { setActionError(null); setEditingCompetition(null); await refreshAdminData(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
+  const competitionArchiveMutation = useMutation({
+    mutationFn: (id: string) => archiveAdminCompetition(id),
+    onSuccess: async () => { setActionError(null); await refreshAdminData(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
+  const cashVoidMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => voidAdminCashEntry(id, reason),
+    onSuccess: async () => { setActionError(null); await refreshAdminData(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
+  const cashCorrectionMutation = useMutation({
+    mutationFn: ({ id, input }: { id: string; input: AdminCashCorrectionInput }) => correctAdminCashEntry(id, input, globalThis.crypto.randomUUID()),
+    onSuccess: async () => { setActionError(null); setEditingCashEntry(null); await refreshAdminData(); },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
 
   function openDashboardDetail(section: DetailSection): void { setSessionDetailId(null); setDetailSection(section); }
   function openSessionDetail(id: string): void { setDetailSection(null); setSessionDetailId(id); }
@@ -92,6 +117,7 @@ export function AdminDashboardPage() {
   return (
     <div className="page-stack">
       <section className="page-heading"><div><span className="eyebrow">ADMIN OPERATIONS</span><h2>管理總覽</h2><p>查看近期場次、公告、會員與社團隊費。</p></div><Link className="button button-primary heading-action" to="/admin/operations">管理操作</Link></section>
+      {actionError && <div className="inline-error" role="alert">{actionError}</div>}
       {dashboardQuery.isPending && <div className="loading-state" role="status">正在載入管理摘要…</div>}
       {dashboardQuery.isError && <div className="inline-error" role="alert">{errorMessage(dashboardQuery.error)} <button className="text-button" type="button" onClick={() => void dashboardQuery.refetch()}>重新載入</button></div>}
       {dashboardQuery.isSuccess && (() => {
@@ -101,10 +127,10 @@ export function AdminDashboardPage() {
         const competitions = dashboard.recentCompetitions ?? [];
         return <>
           <section className="admin-metric-grid">
-            <button className="metric-card metric-card-button" type="button" onClick={() => openDashboardDetail("USERS")}><span className="metric-icon blue" aria-hidden="true"><Users size={19} /></span><span><span className="metric-label">會員總數</span><strong>{dashboard.users.total}</strong><small>管理員 {dashboard.users.admins} · Premium {dashboard.users.premium}</small></span></button>
-            <button className="metric-card metric-card-button" type="button" onClick={() => openDashboardDetail("SESSIONS")}><span className="metric-icon blue" aria-hidden="true"><CalendarDays size={19} /></span><span><span className="metric-label">近期開放場次</span><strong>{dashboard.courtSessions.open}</strong><small>尚未開始的場次</small></span></button>
-            <button className="metric-card metric-card-button" type="button" onClick={() => openDashboardDetail("RESERVATIONS")}><span className="metric-icon green" aria-hidden="true"><ShieldCheck size={19} /></span><span><span className="metric-label">已確認預約</span><strong>{dashboard.reservations.confirmed}</strong><small>候補 {dashboard.reservations.waitlisted} 筆</small></span></button>
-            <button className="metric-card metric-card-button" type="button" onClick={() => openDashboardDetail("PENALTIES")}><span className="metric-icon orange" aria-hidden="true"><CircleAlert size={19} /></span><span><span className="metric-label">有效 Penalty</span><strong>{dashboard.activePenalties}</strong><small>目前處分中的會員</small></span></button>
+            <button className="metric-card metric-card-button" type="button" aria-controls="admin-detail-drawer" onClick={() => openDashboardDetail("USERS")}><span className="metric-icon blue" aria-hidden="true"><Users size={19} /></span><span><span className="metric-label">會員總數</span><strong>{dashboard.users.total}</strong><small>管理員 {dashboard.users.admins} · Premium {dashboard.users.premium}</small></span></button>
+            <button className="metric-card metric-card-button" type="button" aria-controls="admin-detail-drawer" onClick={() => openDashboardDetail("SESSIONS")}><span className="metric-icon blue" aria-hidden="true"><CalendarDays size={19} /></span><span><span className="metric-label">近期開放場次</span><strong>{dashboard.courtSessions.open}</strong><small>尚未開始的場次</small></span></button>
+            <button className="metric-card metric-card-button" type="button" aria-controls="admin-detail-drawer" onClick={() => openDashboardDetail("RESERVATIONS")}><span className="metric-icon green" aria-hidden="true"><ShieldCheck size={19} /></span><span><span className="metric-label">已確認預約</span><strong>{dashboard.reservations.confirmed}</strong><small>候補 {dashboard.reservations.waitlisted} 筆</small></span></button>
+            <button className="metric-card metric-card-button" type="button" aria-controls="admin-detail-drawer" onClick={() => openDashboardDetail("PENALTIES")}><span className="metric-icon orange" aria-hidden="true"><CircleAlert size={19} /></span><span><span className="metric-label">有效 Penalty</span><strong>{dashboard.activePenalties}</strong><small>目前處分中的會員</small></span></button>
           </section>
 
           <section className="admin-fee-summary panel"><div className="panel-heading"><div><span className="eyebrow">CLUB FEES · {accountingRange === "7d" ? "LAST 7 DAYS" : accountingRange === "1m" ? "LAST MONTH" : "LAST YEAR"}</span><h3>隊費與現金</h3></div><Link className="text-link" to="/admin/operations">新增記帳 →</Link></div><div className="range-tabs" role="tablist" aria-label="記帳期間">{([["7d", "最近 7 天"], ["1m", "最近 1 個月"], ["1y", "最近 1 年"]] as const).map(([value, label]) => <button className={accountingRange === value ? "range-tab range-tab-active" : "range-tab"} type="button" role="tab" aria-selected={accountingRange === value} key={value} onClick={() => setAccountingRange(value)}>{label}</button>)}</div><div className="fee-summary-grid"><div><span>現金收入</span><strong className="fee-income">+{accounting.income.toLocaleString("zh-TW")}</strong></div><div><span>現金支出</span><strong className="fee-expense">-{accounting.expense.toLocaleString("zh-TW")}</strong></div><div><span>期間結餘</span><strong>{accounting.balance.toLocaleString("zh-TW")}</strong></div></div></section>

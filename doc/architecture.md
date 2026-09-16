@@ -169,11 +169,12 @@ A cash fallback never creates a partial Token debit. Unique idempotency keys cov
 | Trigger | Schedule | Boundary | Idempotency |
 | --- | --- | --- | --- |
 | No-show job | every 5 minutes, Asia/Taipei | Cloud Scheduler → `/internal/jobs/no-show` | unique `Violation.reservationId` |
+| Expiry cleanup | every 10 minutes, Asia/Taipei | Cloud Scheduler → `/internal/jobs/cleanup` | status／`archivedAt` transition is repeat-safe |
 | Email delivery | Cloud Tasks push / retry | claim `PENDING` delivery rows | `NotificationDelivery` id + attempts |
 | Session cancellation | synchronous transaction | `OutboxJob` created with session key | `session-cancel:{id}` |
 | Notification email | after publish | `OutboxJob` → email queue | `notification-email:{id}` |
 
-Scheduled/internal routes must require Cloud Scheduler or Cloud Tasks OIDC identity in production. The local `job:no-show` and `job:email` scripts are operational fallbacks for development.
+Scheduled/internal routes must require Cloud Scheduler or Cloud Tasks OIDC identity in production. The local `job:no-show`, `job:cleanup` and `job:email` scripts are operational fallbacks for development.
 
 Important notification events (reservation status changes, session cancellation and penalty activation) are written in the same database transaction as the business change. Email delivery is deliberately outside that transaction: an outbox row is claimed with a lease, then retried without duplicating the in-app notification.
 

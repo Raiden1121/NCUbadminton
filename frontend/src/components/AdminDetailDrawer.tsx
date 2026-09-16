@@ -37,7 +37,7 @@ export function AdminDetailDrawer({ section, details, sessionDetails, isLoading,
 
   return (
     <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <aside className="admin-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-detail-title">
+      <aside id="admin-detail-drawer" className="admin-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-detail-title">
         <div className="drawer-heading">
           <div><span className="eyebrow">ADMIN DETAIL</span><h3 id="admin-detail-title">{title}</h3></div>
           <button className="icon-button" type="button" onClick={onClose} aria-label="關閉明細"><X size={19} /></button>
@@ -53,15 +53,15 @@ export function AdminDetailDrawer({ section, details, sessionDetails, isLoading,
 
 function DashboardDetailContent({ details }: { details: AdminDashboardDetails }) {
   if (details.section === "USERS") {
-    return <div className="drawer-list">{details.users.map((user) => <div className="drawer-list-item" key={user.id}><div><strong>{user.chineseName || user.displayName || "未命名會員"}</strong><span>{roleLabel(user.role)} · {user.membershipTier === "PREMIUM" ? "Premium" : "一般會員"}</span><small>{user.studentId || user.email || "未提供學號／Email"}</small></div><span className="count-badge">{roleLabel(user.role)}</span></div>)}</div>;
+    return <div className="drawer-list">{details.users.length === 0 ? <p className="drawer-empty">目前沒有會員資料。</p> : details.users.map((user) => <div className="drawer-list-item" key={user.id}><div><strong>{user.chineseName || user.displayName || "未命名會員"}</strong><span>{roleLabel(user.role)} · {user.membershipTier === "PREMIUM" ? "Premium" : "一般會員"}</span><small>{user.studentId || user.email || "未提供學號／Email"}</small></div><span className="count-badge">{roleLabel(user.role)}</span></div>)}</div>;
   }
   if (details.section === "RESERVATIONS") {
-    return <div className="drawer-list">{details.reservations.map((reservation) => <div className="drawer-list-item" key={reservation.id}><div><strong>{reservation.userName}</strong><span>{dateFormatter.format(new Date(reservation.startsAt))} · {new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit" }).format(new Date(reservation.startsAt))} · {reservationStatusLabel(reservation.status)}</span><small>{reservation.rank ? `第 ${reservation.rank} 順位` : reservation.waitlistPosition ? `候補第 ${reservation.waitlistPosition} 位` : "未排名"} · NT$ {reservation.fee}</small></div><span className="count-badge">{reservationStatusLabel(reservation.status)}</span></div>)}</div>;
+    return <div className="drawer-list">{details.reservations.length === 0 ? <p className="drawer-empty">目前沒有有效預約或候補。</p> : details.reservations.map((reservation) => <div className="drawer-list-item" key={reservation.id}><div><strong>{reservation.userName}</strong><span>{dateFormatter.format(new Date(reservation.startsAt))} · {new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit" }).format(new Date(reservation.startsAt))} · {reservationStatusLabel(reservation.status)}</span><small>{reservation.rank ? `第 ${reservation.rank} 順位` : reservation.waitlistPosition ? `候補第 ${reservation.waitlistPosition} 位` : "未排名"} · NT$ {reservation.fee}</small></div><span className="count-badge">{reservationStatusLabel(reservation.status)}</span></div>)}</div>;
   }
   if (details.section === "SESSIONS") {
     return <div className="drawer-list">{details.sessions.length === 0 ? <p className="drawer-empty">目前沒有尚未開始的場次。</p> : details.sessions.map((session) => <div className="drawer-list-item" key={session.id}><div><strong>{dateFormatter.format(new Date(session.startsAt))} · {new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit" }).format(new Date(session.startsAt))}</strong><span>{session.courtCount} 面場 · 容量 {session.capacity}</span><small>結束 {dateTimeFormatter.format(new Date(session.endsAt))}</small></div><span className="count-badge">{session.status === "OPEN" ? "開放" : "取消"}</span></div>)}</div>;
   }
-  return <div className="drawer-list">{details.penalties.map((penalty) => <div className="drawer-list-item" key={penalty.id}><div><strong>{penalty.userName}</strong><span>{penalty.type === "NO_SHOW" ? "No-show" : "Late Cancel"} · 建立 {dateTimeFormatter.format(new Date(penalty.occurredAt))}</span><small>處分至 {dateTimeFormatter.format(new Date(penalty.endAt))}</small></div><span className="count-badge count-badge-danger">有效</span></div>)}</div>;
+  return <div className="drawer-list">{details.penalties.length === 0 ? <p className="drawer-empty">目前沒有有效 Penalty。</p> : details.penalties.map((penalty) => <div className="drawer-list-item" key={penalty.id}><div><strong>{penalty.userName}</strong><span>{penalty.type === "NO_SHOW" ? "No-show" : "Late Cancel"} · 建立 {dateTimeFormatter.format(new Date(penalty.occurredAt))}</span><small>處分至 {dateTimeFormatter.format(new Date(penalty.endAt))}</small></div><span className="count-badge count-badge-danger">有效</span></div>)}</div>;
 }
 
 function SessionDetailContent({ details }: { details: AdminSessionDetails }) {

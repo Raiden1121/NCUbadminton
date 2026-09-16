@@ -9,7 +9,7 @@
 - Artifact Registry Docker repository
 - Secret Manager resources, Cloud Run secret-backed environment variables and runtime IAM
 - Cloud Tasks email queue
-- Cloud Scheduler no-show trigger
+- Cloud Scheduler no-show and expired-session/competition cleanup triggers
 - Cloud Monitoring 5xx alert
 
 No stack is selected, previewed, or deployed by repository scripts. Before a first deploy:
