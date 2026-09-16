@@ -13,6 +13,10 @@ function errorMessage(error: unknown): string {
   return error instanceof ApiClientError ? error.message : "錢包資料載入失敗，請稍後再試。";
 }
 
+function transactionTypeLabel(type: string): string {
+  return ({ ADMIN_TOP_UP: "管理員 Token 加值", CASH_TOPUP: "現金 Token 加值", RESERVATION_PAYMENT: "預約扣款", CHECK_IN_PAYMENT: "報到扣款", PAYMENT_REFUND: "付款退款" } as Record<string, string>)[type] ?? type;
+}
+
 export function WalletPage() {
   const walletQuery = useQuery({
     queryKey: ["wallet"],
@@ -42,7 +46,7 @@ export function WalletPage() {
               <div className="transaction-list">
                 {walletQuery.data.transactions.map((transaction) => (
                   <div className="transaction-item" key={transaction.id}>
-                    <div><strong>{transaction.reason || transaction.type}</strong><span>{dateFormatter.format(new Date(transaction.createdAt))}</span></div>
+                    <div><strong>{transaction.reason || transactionTypeLabel(transaction.type)}</strong><span>{dateFormatter.format(new Date(transaction.createdAt))}</span></div>
                     <div className={transaction.amount >= 0 ? "amount-positive" : "amount-negative"}><strong>{transaction.amount >= 0 ? "+" : ""}{transaction.amount.toLocaleString("zh-TW")}</strong><span>餘額 {transaction.balanceAfter.toLocaleString("zh-TW")}</span></div>
                   </div>
                 ))}

@@ -1,9 +1,10 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { createPremiumCodeValue, hashPremiumCode, membershipCodeExpiresAt, type PremiumCodeRedemptionStore } from "../domain/premium-code.js";
-import type { MembershipCodeView, MembershipSnapshot, MembershipStore } from "../application/membership-service.js";
+import { canRedeemMembershipCode, createPremiumCodeValue, decryptPremiumCode, encryptPremiumCode, hashPremiumCode, membershipCodeExpiresAt, validateMembershipCodeRecipients, type PremiumCodeRedemptionStore } from "../domain/premium-code.js";
+import type { MembershipCodeEmailStatus, MembershipCodeRecipientView, MembershipCodeRecordView, MembershipCodeView, MembershipSnapshot, MembershipStore } from "../application/membership-service.js";
 import { AppError } from "../../../lib/errors.js";
 import { canIssueMembershipCode, isAdminRole, type MembershipCodeGrant } from "../../auth/domain/roles.js";
 import { effectiveMembership } from "../domain/graduation.js";
+import { queueMembershipCodeEmailInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
 
 const PREMIUM_CODE_INVALID = {
   statusCode: 400,
@@ -13,6 +14,18 @@ const PREMIUM_CODE_INVALID = {
 
 function invalidPremiumCode(): AppError {
   return new AppError(PREMIUM_CODE_INVALID);
+}
+
+function recipientView(user: {
+  id: string;
+  displayName: string | null;
+  portalIdentity: { chineseName: string | null; email: string | null } | null;
+}): MembershipCodeRecipientView {
+  return {
+    userId: user.id,
+    name: user.portalIdentity?.chineseName || user.displayName || "未命名會員",
+    email: user.portalIdentity?.email ?? null,
+  };
 }
 
 function snapshot(row: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt: Date | null }, now: Date): MembershipSnapshot {
@@ -34,12 +47,38 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
     return snapshot(row, new Date());
   }
 
+  async listCodes(): Promise<MembershipCodeRecordView[]> {
+    const rows = await this.prisma.premiumCode.findMany({
+      include: {
+        recipientUser: { select: { id: true, displayName: true, portalIdentity: { select: { chineseName: true, email: true } } } },
+        emailDelivery: { select: { status: true } },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      code: row.codeCiphertext ? decryptPremiumCode(row.codeCiphertext, this.codePepper) : null,
+      codePrefix: row.codePrefix,
+      grant: row.grant,
+      status: row.status,
+      expiresAt: row.expiresAt,
+      createdAt: row.createdAt,
+      redeemedAt: row.redeemedAt,
+      revokedAt: row.revokedAt,
+      recipient: row.recipientUser ? recipientView(row.recipientUser) : null,
+      emailStatus: (row.emailDelivery?.status as MembershipCodeEmailStatus | undefined) ?? "NOT_REQUESTED",
+    }));
+  }
+
   async redeem(input: { codeHash: string; userId: string; now: Date }): Promise<{ premiumExpiresAt: Date; membershipTier: "NORMAL" | "PREMIUM"; expectedGraduationAt: Date | null }> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "PremiumCode" WHERE "codeHash" = ${input.codeHash} FOR UPDATE`);
       const code = await tx.premiumCode.findUnique({ where: { codeHash: input.codeHash } });
       const expiresAt = code?.expiresAt ?? (code ? membershipCodeExpiresAt(code.createdAt) : null);
       if (!code || code.status !== "UNUSED" || (expiresAt !== null && expiresAt <= input.now)) {
+        throw invalidPremiumCode();
+      }
+      if (!canRedeemMembershipCode({ recipientUserId: code.recipientUserId, userId: input.userId })) {
         throw invalidPremiumCode();
       }
 
@@ -135,8 +174,14 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
     createdById: string;
     grant: MembershipCodeGrant;
     count: number;
+    recipientUserIds?: string[];
     createdAt?: Date;
   }): Promise<MembershipCodeView[]> {
+    try {
+      validateMembershipCodeRecipients({ grant: input.grant, count: input.count, ...(input.recipientUserIds ? { recipientUserIds: input.recipientUserIds } : {}) });
+    } catch (error) {
+      throw new AppError({ statusCode: 400, code: "MEMBERSHIP_CODE_RECIPIENTS_INVALID", message: error instanceof Error ? error.message : "入會碼收件會員設定不正確。" });
+    }
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const codes = Array.from({ length: input.count }, () => createPremiumCodeValue());
       try {
@@ -147,37 +192,80 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
             throw new AppError({ statusCode: 403, code: "SUPER_ADMIN_REQUIRED", message: "只有最高管理員可以產生管理員入會碼。" });
           }
           const createdAt = input.createdAt ?? new Date();
+          const recipientUserIds = input.recipientUserIds ?? [];
+          const recipientUsers = recipientUserIds.length > 0
+            ? await tx.user.findMany({
+                where: { id: { in: recipientUserIds } },
+                select: {
+                  id: true,
+                  role: true,
+                  displayName: true,
+                  portalIdentity: { select: { chineseName: true, email: true } },
+                  membership: { select: { tier: true, premiumExpiresAt: true, expectedGraduationAt: true } },
+                },
+              })
+            : [];
+          if (recipientUsers.length !== recipientUserIds.length) {
+            throw new AppError({ statusCode: 404, code: "MEMBERSHIP_CODE_RECIPIENT_NOT_FOUND", message: "找不到指定的會員。" });
+          }
+          const recipientById = new Map(recipientUsers.map((user) => [user.id, user]));
+          for (const recipientUserId of recipientUserIds) {
+            const recipient = recipientById.get(recipientUserId);
+            if (!recipient || recipient.role !== "MEMBER") {
+              throw new AppError({ statusCode: 409, code: "MEMBERSHIP_CODE_RECIPIENT_NOT_MEMBER", message: "入會碼只能寄送給一般會員。" });
+            }
+            const tier = recipient.membership
+              ? effectiveMembership({
+                  tier: recipient.membership.tier,
+                  premiumExpiresAt: recipient.membership.premiumExpiresAt,
+                  expectedGraduationAt: recipient.membership.expectedGraduationAt,
+                  now: createdAt,
+                }).tier
+              : "NORMAL";
+            if (tier !== "NORMAL") {
+              throw new AppError({ statusCode: 409, code: "MEMBERSHIP_CODE_RECIPIENT_NOT_NORMAL", message: "入會碼只能寄送給一般會員。" });
+            }
+          }
           const rows = [];
-          for (const code of codes) {
+          for (const [index, code] of codes.entries()) {
+            const recipientUserId = recipientUserIds[index];
             const row = await tx.premiumCode.create({
               data: {
                 codeHash: hashPremiumCode(code, this.codePepper),
+                codeCiphertext: encryptPremiumCode(code, this.codePepper),
                 codePrefix: code.slice(0, 8),
                 grant: input.grant,
                 expiresAt: membershipCodeExpiresAt(createdAt),
                 createdAt,
                 createdById: input.createdById,
+                ...(recipientUserId ? { recipientUserId } : {}),
               },
             });
+            const recipient = recipientUserId ? recipientById.get(recipientUserId) : undefined;
+            const emailStatus = recipientUserId
+              ? await queueMembershipCodeEmailInTransaction(tx, { premiumCodeId: row.id, userId: recipientUserId, createdById: input.createdById })
+              : "NOT_REQUESTED" as const;
             await tx.auditLog.create({
               data: {
                 actorAdminId: input.createdById,
                 action: "PREMIUM_CODE_CREATE",
                 entityType: "PremiumCode",
                 entityId: row.id,
-                after: { codePrefix: row.codePrefix, grant: row.grant, expiresAt: row.expiresAt?.toISOString() ?? null },
+                after: { codePrefix: row.codePrefix, grant: row.grant, expiresAt: row.expiresAt?.toISOString() ?? null, recipientUserId: row.recipientUserId },
               },
             });
-            rows.push(row);
+            rows.push({ row, code, recipient, emailStatus });
           }
           return rows;
         });
-        return created.map((row, index) => ({
+        return created.map(({ row, code, recipient, emailStatus }) => ({
           id: row.id,
-          code: codes[index]!,
+          code,
           codePrefix: row.codePrefix,
           grant: row.grant,
           expiresAt: row.expiresAt ?? membershipCodeExpiresAt(row.createdAt),
+          recipient: recipient ? recipientView(recipient) : null,
+          emailStatus,
         }));
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && attempt < 2) continue;
@@ -201,6 +289,30 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
           entityId: code.id,
           before: { status: code.status },
           after: { status: revoked.status },
+        },
+      });
+    });
+  }
+
+  async deleteCode(input: { codeId: string; actorAdminId: string }): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const operator = await tx.user.findUnique({ where: { id: input.actorAdminId }, select: { role: true } });
+      if (!operator || !isAdminRole(operator.role)) throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以刪除入會碼。" });
+      await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "PremiumCode" WHERE "id" = CAST(${input.codeId} AS uuid) FOR UPDATE`);
+      const code = await tx.premiumCode.findUnique({ where: { id: input.codeId }, include: { redemption: { select: { id: true } } } });
+      if (!code) throw new AppError({ statusCode: 404, code: "PREMIUM_CODE_NOT_FOUND", message: "找不到入會碼。" });
+      if (code.status === "REDEEMED" || code.redemption) {
+        throw new AppError({ statusCode: 409, code: "PREMIUM_CODE_REDEEMED_NOT_DELETABLE", message: "已兌換的入會碼不能永久刪除，必須保留會員資格與稽核紀錄。" });
+      }
+      await tx.premiumCode.delete({ where: { id: code.id } });
+      await tx.auditLog.create({
+        data: {
+          actorAdminId: input.actorAdminId,
+          action: "PREMIUM_CODE_DELETE",
+          entityType: "PremiumCode",
+          entityId: code.id,
+          before: { status: code.status, codePrefix: code.codePrefix, grant: code.grant },
+          after: { deleted: true },
         },
       });
     });

@@ -37,6 +37,31 @@ export function assertWholeHourSession(input: { startsAt: Date; endsAt: Date }):
   return durationMs / hourMs;
 }
 
+export interface HourlySessionSlot {
+  startsAt: Date;
+  endsAt: Date;
+}
+
+export function splitIntoHourlySlots(input: { startsAt: Date; endsAt: Date }): HourlySessionSlot[] {
+  const hours = assertWholeHourSession(input);
+  const hourMs = 60 * 60 * 1000;
+
+  return Array.from({ length: hours }, (_, index) => ({
+    startsAt: new Date(input.startsAt.getTime() + index * hourMs),
+    endsAt: new Date(input.startsAt.getTime() + (index + 1) * hourMs),
+  }));
+}
+
+export function assertOneHourSession(input: { startsAt: Date; endsAt: Date }): void {
+  if (assertWholeHourSession(input) !== 1) {
+    throw new AppError({
+      statusCode: 400,
+      code: "SESSION_DURATION_INVALID",
+      message: "單一場次必須是一小時；新增較長時段時，系統會自動切成一小時場次。",
+    });
+  }
+}
+
 export function calculateCourtSessionCapacity(courtCount: number): number {
   if (!Number.isInteger(courtCount) || courtCount < 1 || courtCount > 100) {
     throw new AppError({ statusCode: 400, code: "COURT_COUNT_INVALID", message: "場地數量必須是 1 到 100 面。" });

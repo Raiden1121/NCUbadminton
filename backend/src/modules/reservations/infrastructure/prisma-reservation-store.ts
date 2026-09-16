@@ -12,10 +12,11 @@ import type { PrismaViolationStore } from "../../violations/infrastructure/prism
 import { createImportantNotificationInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
 import { isAdminRole } from "../../auth/domain/roles.js";
 import {
-  assertWholeHourSession,
+  assertOneHourSession,
   calculateCourtSessionCapacity,
   calculateReservationFee,
   COURT_SESSION_PRICING,
+  splitIntoHourlySlots,
 } from "../domain/pricing.js";
 
 const ACTIVE_STATUSES = ["CONFIRMED", "WAITLISTED"] as const;
@@ -215,13 +216,31 @@ export class PrismaReservationStore implements ReservationStore {
     courtCount: number;
     actorAdminId?: string;
   }): Promise<CourtSessionView> {
-    assertWholeHourSession({ startsAt: input.startsAt, endsAt: input.endsAt });
+    assertOneHourSession({ startsAt: input.startsAt, endsAt: input.endsAt });
+    const [session] = await this.createSessions(input);
+    if (!session) throw new Error("Expected one hourly court session to be created");
+    return session;
+  }
+
+  async createSessions(input: {
+    startsAt: Date;
+    endsAt: Date;
+    courtCount: number;
+    actorAdminId?: string;
+  }): Promise<CourtSessionView[]> {
+    const slots = splitIntoHourlySlots({ startsAt: input.startsAt, endsAt: input.endsAt });
     const capacity = calculateCourtSessionCapacity(input.courtCount);
-    const session = await this.prisma.courtSession.create({ data: { startsAt: input.startsAt, endsAt: input.endsAt, courtCount: input.courtCount, capacity, fee: 0 } });
-    if (input.actorAdminId) {
-      await this.prisma.auditLog.create({ data: { actorAdminId: input.actorAdminId, action: "COURT_SESSION_CREATE", entityType: "CourtSession", entityId: session.id, after: { courtCount: session.courtCount, capacity: session.capacity, pricing: { normalHourlyFee: COURT_SESSION_PRICING.normalHourlyFee, premiumHourlyFee: COURT_SESSION_PRICING.premiumHourlyFee } } } });
-    }
-    return sessionView(session);
+    return this.prisma.$transaction(async (tx) => {
+      const sessions: CourtSessionView[] = [];
+      for (const slot of slots) {
+        const session = await tx.courtSession.create({ data: { startsAt: slot.startsAt, endsAt: slot.endsAt, courtCount: input.courtCount, capacity, fee: 0 } });
+        if (input.actorAdminId) {
+          await tx.auditLog.create({ data: { actorAdminId: input.actorAdminId, action: "COURT_SESSION_CREATE", entityType: "CourtSession", entityId: session.id, after: { startsAt: session.startsAt.toISOString(), endsAt: session.endsAt.toISOString(), courtCount: session.courtCount, capacity: session.capacity, pricing: { normalHourlyFee: COURT_SESSION_PRICING.normalHourlyFee, premiumHourlyFee: COURT_SESSION_PRICING.premiumHourlyFee } } } });
+        }
+        sessions.push(sessionView(session));
+      }
+      return sessions;
+    });
   }
 
   async reserve(input: { userId: string; courtSessionId: string }): Promise<ReservationView> {
@@ -296,7 +315,7 @@ export class PrismaReservationStore implements ReservationStore {
     courtCount: number;
     actorAdminId: string;
   }): Promise<CourtSessionView> {
-    assertWholeHourSession({ startsAt: input.startsAt, endsAt: input.endsAt });
+    assertOneHourSession({ startsAt: input.startsAt, endsAt: input.endsAt });
     const capacity = calculateCourtSessionCapacity(input.courtCount);
     return this.prisma.$transaction(async (tx) => {
       await lockSession(tx, input.courtSessionId);

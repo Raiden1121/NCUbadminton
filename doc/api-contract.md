@@ -43,7 +43,6 @@
 | DELETE | `/api/v1/notifications/:notificationId` | session | yes | delete one current-user notification |
 | DELETE | `/api/v1/notifications` | session | yes | delete all current-user notifications |
 | GET | `/api/v1/competitions` | public | no | published competitions |
-| POST | `/api/v1/me/avatar/upload-url` | session | yes | short-lived signed upload URL |
 
 ## Admin services
 
@@ -52,22 +51,25 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 | Method | Path | Result |
 | --- | --- | --- |
 | POST | `/api/v1/admin/users/:userId/role` | role update + audit |
-| POST | `/api/v1/admin/premium-codes` | raw code shown once + audit |
-| POST | `/api/v1/admin/premium-codes/batch` | 1–50 raw codes shown once + audit |
+| GET | `/api/v1/admin/premium-codes` | all membership codes, with encrypted-display code when available |
+| POST | `/api/v1/admin/premium-codes` | create one code and return its raw value + audit |
+| POST | `/api/v1/admin/premium-codes/batch` | create 1–50 codes and return raw values + audit; optional `recipientUserIds` creates one code per designated normal member |
 | POST | `/api/v1/admin/premium-codes/:codeId/revoke` | revoke unused code |
-| POST | `/api/v1/admin/court-sessions` | create session |
+| DELETE | `/api/v1/admin/premium-codes/:codeId` | permanently delete an unused/revoked code |
+| POST | `/api/v1/admin/court-sessions` | create one or more consecutive one-hour sessions; returns a session array |
 | PATCH | `/api/v1/admin/court-sessions/:id` | edit a future unlocked session |
 | POST | `/api/v1/admin/court-sessions/:id/lock` | freeze ranking |
 | PATCH | `/api/v1/admin/court-sessions/:id/capacity` | frozen-order capacity change |
 | POST | `/api/v1/admin/court-sessions/:id/cancel` | cancel session + outbox job |
 | POST | `/api/v1/admin/check-ins` | partial QR check-in + payment |
 | POST | `/api/v1/admin/wallets/:userId/topup` | cash top-up + immutable ledger |
-| GET | `/api/v1/admin/accounting/summary` | current/ranged cash income, expense and balance |
-| GET | `/api/v1/admin/accounting/entries` | current/ranged cash ledger entries |
-| POST | `/api/v1/admin/accounting/entries` | record Token top-up, ball purchase, court rental or other cash entry |
+| POST | `/api/v1/admin/wallets/topup` | atomic same-amount cash Token top-up for 1–100 members + one ledger entry per member |
+| GET | `/api/v1/admin/accounting/summary` | ranged cash income, expense and balance; omitted range means all time |
+| GET | `/api/v1/admin/accounting/entries` | ranged cash ledger entries; omitted range means all time |
+| POST | `/api/v1/admin/accounting/entries` | record ball purchase, court rental or other cash entry |
 | POST | `/api/v1/admin/accounting/entries/:entryId/void` | void a cash entry and reverse Token top-up when applicable |
 | POST | `/api/v1/admin/accounting/entries/:entryId/correct` | void original and create an audited replacement entry |
-| POST | `/api/v1/admin/notifications` | audience notification + outbox |
+| POST | `/api/v1/admin/notifications` | audience notification + outbox; `INDIVIDUAL` 可透過 `individualUserIds` 一次指定多位會員 |
 | POST | `/api/v1/admin/competitions` | create/publish competition |
 | PATCH | `/api/v1/admin/competitions/:competitionId` | edit a future competition |
 | POST | `/api/v1/admin/competitions/:competitionId/archive` | archive competition |
@@ -80,9 +82,19 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 
 `/api/v1/me` 與 `/api/v1/membership` 的 membership 會包含可為 null 的 `expectedGraduationAt`。Premium 的有效資格取資料庫資格到期日與 Portal 預計畢業日較早者；畢業後回到 `NORMAL`。
 
-場次建立只接受開始／結束時間與場地數，且時間必須是整點。每面場地固定 8 人；例如建立 2 面場地時，API 回傳容量為 16 人。預約費用依建立場次時的固定規則計算並寫入 reservation snapshot：Admin 免費、Premium 每小時 NT$30、一般會員每小時 NT$60。場次 response 會回傳 `pricing.normalHourlyFee` 與 `pricing.premiumHourlyFee`，不接受前端自行設定容量或場地費用。
+`/api/v1/me.portal` 與 Admin 的 `AdminUser` 都會回傳可為 null 的 `department`、`grade`；兩者由已保存的 Portal academy／faculty records 整理，無法辨識時保留 null。
 
-現金記帳規則：`TOKEN_TOPUP` 是會員交現金給 Admin 後增加 Token，並在同一 transaction 寫入錢包 ledger 與現金收入；`BALL_PURCHASE`、`COURT_RENTAL`、`OTHER_EXPENSE` 只寫現金支出，不改會員 Token。財務與報到寫入使用 `Idempotency-Key` 防止重試重複入帳。
+場次建立只接受開始／結束時間與場地數，且時間必須是整點。每面場地固定 8 人；例如建立 2 面場地時，每個一小時場次容量為 16 人。若建立跨兩小時以上的區間，後端會在同一個 transaction 自動切成連續的一小時 `CourtSession`，`POST /api/v1/admin/court-sessions` 回傳場次陣列；每個時段可獨立預約與計費。預約費用依建立場次時的固定規則計算並寫入 reservation snapshot：Admin 免費、Premium 每小時 NT$30、一般會員每小時 NT$60。場次 response 會回傳 `pricing.normalHourlyFee` 與 `pricing.premiumHourlyFee`，不接受前端自行設定容量或場地費用。
+
+現金記帳規則：`TOKEN_TOPUP` 是會員交現金給 Admin 後增加 Token，並在同一 transaction 寫入錢包 ledger 與現金收入；`BALL_PURCHASE`、`COURT_RENTAL`、`OTHER_EXPENSE` 只寫現金支出，`OTHER_INCOME` 只寫現金收入，不改會員 Token。財務與報到寫入使用 `Idempotency-Key` 防止重試重複入帳。
+
+管理操作的「會員 Token 加值」可一次選取多位會員；輸入數量是每位會員的加值數量，整批操作以同一 transaction 完成，任何一位失敗時全部回滾。每位會員各有一筆 WalletTransaction、現金收入 `TOKEN_TOPUP` 與稽核紀錄。入會碼建立後 7 天內可兌換；清單支援未兌換／已撤銷代碼的永久刪除，已兌換代碼需保留以維護兌換、會員資格與稽核關聯。
+
+高級會員入會碼可以指定一般會員：`recipientUserIds` 的數量必須等於 `count`，每個 ID 必須不同且目前仍是一般會員。指定代碼只能由該會員兌換；有 Portal Email 的會員會建立 `PENDING` delivery，代表「已寫入寄信佇列、尚未由 Gmail worker 寄出」，執行 `/internal/jobs/email` 或 `npm --workspace backend run job:email` 後才會進入 `SENT`／重試狀態。沒有 Email 的會員會回傳 `SKIPPED_NO_EMAIL`，管理員可從本次結果複製或手動分享。代碼後端只保存 hash 與加密顯示副本，明碼只在管理員可見的必要回應／寄信記憶體中短暫使用，不寫入通知內容、稽核或 log。
+
+管理員發布 `INDIVIDUAL` 通知時可使用 `individualUserIds` 一次指定多位會員；重要通知仍依每位會員是否有 Portal Email 分別建立寄信 delivery，沒有 Email 的會員仍會收到站內通知。
+
+管理總覽的「隊費與現金」固定顯示所有期間；「最近記帳」可切換最近 7 天、最近 1 個月、最近 1 年與所有期間。比賽公告的輸入與前台呈現都只使用日期，伺服器以該日期當地日終作為隱藏到期邊界。
 
 ## Internal jobs
 
@@ -94,4 +106,4 @@ These endpoints are not browser APIs. They require `Authorization: Bearer <INTER
 | POST | `/internal/jobs/email` | claims and delivers pending important-notification emails |
 | POST | `/internal/jobs/cleanup` | archives ended sessions and competitions while retaining history |
 
-Important in-app notifications create a `NotificationDelivery` row. Rows without a usable email are marked `SKIPPED_NO_EMAIL`; Gmail SMTP failures retry with an expiring processing lease and exponential backoff. Normal notifications stay in-app and do not enqueue email.
+Important in-app notifications create a `NotificationDelivery` row. Rows without a usable email are marked `SKIPPED_NO_EMAIL`; Gmail SMTP failures retry with an expiring processing lease and exponential backoff. Normal notifications stay in-app and do not enqueue email. Targeted membership-code deliveries use the same worker, but the worker decrypts the code only in memory when composing the email.

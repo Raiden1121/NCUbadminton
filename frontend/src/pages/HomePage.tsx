@@ -15,7 +15,7 @@ function isActiveReservation(reservation: Reservation): boolean {
 }
 
 function formatReservationTime(reservation: Reservation): string {
-  return `${dateFormatter.format(new Date(reservation.startsAt))} · ${timeFormatter.format(new Date(reservation.startsAt))}`;
+  return `${dateFormatter.format(new Date(reservation.startsAt))} · ${timeFormatter.format(new Date(reservation.startsAt))}–${timeFormatter.format(new Date(reservation.endsAt))}`;
 }
 
 function formatToday(): string {

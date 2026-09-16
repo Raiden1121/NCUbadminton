@@ -65,6 +65,8 @@ describe("createAuthApplication", () => {
           studentId: null,
           academyRecords: null,
           facultyRecords: null,
+          department: null,
+          grade: null,
           email: "ray@example.edu.tw",
         },
       }),

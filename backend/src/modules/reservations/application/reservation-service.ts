@@ -28,15 +28,18 @@ export interface ReservationView {
   qrToken?: string;
 }
 
+export interface CourtSessionInput {
+  startsAt: Date;
+  endsAt: Date;
+  courtCount: number;
+  actorAdminId?: string;
+}
+
 export interface ReservationApplication {
   listSessions(input?: { from?: Date; to?: Date }): Promise<CourtSessionView[]>;
   listMyReservations(userId: string): Promise<ReservationView[]>;
-  createSession(input: {
-    startsAt: Date;
-    endsAt: Date;
-    courtCount: number;
-    actorAdminId?: string;
-  }): Promise<CourtSessionView>;
+  createSession(input: CourtSessionInput): Promise<CourtSessionView>;
+  createSessions(input: CourtSessionInput): Promise<CourtSessionView[]>;
   reserve(input: { userId: string; courtSessionId: string }): Promise<ReservationView>;
   cancel(input: { userId: string; reservationId: string; reason?: string }): Promise<ReservationView>;
   joinAdminParticipation(input: { courtSessionId: string; adminUserId: string }): Promise<void>;
@@ -55,6 +58,7 @@ export function createReservationApplication(input: { store: ReservationStore })
     listSessions: (range) => input.store.listSessions(range),
     listMyReservations: (userId) => input.store.listMyReservations(userId),
     createSession: (value) => input.store.createSession(value),
+    createSessions: (value) => input.store.createSessions(value),
     reserve: (value) => input.store.reserve(value),
     cancel: (value) => input.store.cancel(value),
     joinAdminParticipation: (value) => input.store.joinAdminParticipation(value),

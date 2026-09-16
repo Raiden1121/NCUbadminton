@@ -4,6 +4,7 @@ import {
   hashPremiumCode,
   premiumPeriod,
   redeemPremiumCode,
+  validateMembershipCodeRecipients,
   type PremiumCodeRedemptionStore,
 } from "../domain/premium-code.js";
 
@@ -15,12 +16,36 @@ export interface MembershipSnapshot {
 
 export type { MembershipCodeGrant };
 
+export type MembershipCodeEmailStatus = "NOT_REQUESTED" | "PENDING" | "PROCESSING" | "SENT" | "FAILED" | "SKIPPED_NO_EMAIL";
+
+export interface MembershipCodeRecipientView {
+  userId: string;
+  name: string;
+  email: string | null;
+}
+
 export interface MembershipCodeView {
   id: string;
   code: string;
   codePrefix: string;
   grant: MembershipCodeGrant;
   expiresAt: Date;
+  recipient?: MembershipCodeRecipientView | null;
+  emailStatus?: MembershipCodeEmailStatus;
+}
+
+export interface MembershipCodeRecordView {
+  id: string;
+  code: string | null;
+  codePrefix: string;
+  grant: MembershipCodeGrant;
+  status: "UNUSED" | "REDEEMED" | "REVOKED";
+  expiresAt: Date | null;
+  createdAt: Date;
+  redeemedAt: Date | null;
+  revokedAt: Date | null;
+  recipient?: MembershipCodeRecipientView | null;
+  emailStatus?: MembershipCodeEmailStatus;
 }
 
 export interface MembershipApplication {
@@ -35,9 +60,12 @@ export interface MembershipApplication {
     createdById: string;
     grant: MembershipCodeGrant;
     count: number;
+    recipientUserIds?: string[];
     createdAt?: Date;
   }): Promise<MembershipCodeView[]>;
+  listCodes?(): Promise<MembershipCodeRecordView[]>;
   revokeCode(input: { codeId: string; actorAdminId: string }): Promise<void>;
+  deleteCode?(input: { codeId: string; actorAdminId: string }): Promise<void>;
 }
 
 export interface MembershipStore extends PremiumCodeRedemptionStore {
@@ -51,9 +79,12 @@ export interface MembershipStore extends PremiumCodeRedemptionStore {
     createdById: string;
     grant: MembershipCodeGrant;
     count: number;
+    recipientUserIds?: string[];
     createdAt?: Date;
   }): Promise<MembershipCodeView[]>;
+  listCodes?(): Promise<MembershipCodeRecordView[]>;
   revokeCode(input: { codeId: string; actorAdminId: string }): Promise<void>;
+  deleteCode?(input: { codeId: string; actorAdminId: string }): Promise<void>;
 }
 
 export function createMembershipApplication(input: {
@@ -90,14 +121,22 @@ export function createMembershipApplication(input: {
       return input.store.createCode({ createdById, grant, createdAt: createdAt ?? now() });
     },
 
-    async createCodes({ createdById, grant, count, createdAt }) {
+    async createCodes({ createdById, grant, count, recipientUserIds, createdAt }) {
       if (grant !== "PREMIUM_MEMBERSHIP" && grant !== "ADMIN_ROLE" && grant !== "SUPER_ADMIN_ROLE") {
         throw new AppError({ statusCode: 400, code: "MEMBERSHIP_CODE_GRANT_INVALID", message: "入會碼類型不正確。" });
       }
       if (!Number.isInteger(count) || count < 1 || count > 50) {
         throw new AppError({ statusCode: 400, code: "MEMBERSHIP_CODE_COUNT_INVALID", message: "一次只能產生 1 到 50 組入會碼。" });
       }
-      if (input.store.createCodes) return input.store.createCodes({ createdById, grant, count, createdAt: createdAt ?? now() });
+      try {
+        validateMembershipCodeRecipients({ grant, count, ...(recipientUserIds ? { recipientUserIds } : {}) });
+      } catch (error) {
+        throw new AppError({ statusCode: 400, code: "MEMBERSHIP_CODE_RECIPIENTS_INVALID", message: error instanceof Error ? error.message : "入會碼收件會員設定不正確。" });
+      }
+      if (recipientUserIds?.length && !input.store.createCodes) {
+        throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_TARGETING_UNAVAILABLE", message: "指定會員入會碼功能尚未啟用。" });
+      }
+      if (input.store.createCodes) return input.store.createCodes({ createdById, grant, count, ...(recipientUserIds ? { recipientUserIds } : {}), createdAt: createdAt ?? now() });
       const results: MembershipCodeView[] = [];
       for (let index = 0; index < count; index += 1) {
         results.push(await input.store.createCode({ createdById, grant, createdAt: createdAt ?? now() }));
@@ -105,7 +144,9 @@ export function createMembershipApplication(input: {
       return results;
     },
 
+    ...(input.store.listCodes ? { listCodes: () => input.store.listCodes!() } : {}),
     revokeCode: (value) => input.store.revokeCode(value),
+    ...(input.store.deleteCode ? { deleteCode: (value: { codeId: string; actorAdminId: string }) => input.store.deleteCode!(value) } : {}),
   };
 }
 

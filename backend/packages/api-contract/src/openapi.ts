@@ -90,6 +90,11 @@ export const openApiDocument = {
       },
     },
     "/api/v1/admin/premium-codes": {
+      get: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        responses: { "200": { description: "All membership codes visible to administrators", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/PremiumCodeRecord" } } } } }, "403": apiErrorResponse },
+      },
       post: {
         tags: ["admin"],
         security: sessionSecurity,
@@ -104,7 +109,7 @@ export const openApiDocument = {
         security: sessionSecurity,
         parameters: [csrfHeader],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCodeBatch" } } } },
-        responses: { "201": { description: "Raw Premium codes returned once", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/PremiumCode" } } } } }, "400": apiErrorResponse, "403": apiErrorResponse },
+        responses: { "201": { description: "Raw Premium codes returned; encrypted display copies are available to administrators in the archive", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/PremiumCode" } } } } }, "400": apiErrorResponse, "403": apiErrorResponse },
       },
     },
     "/api/v1/admin/premium-codes/{codeId}/revoke": {
@@ -113,6 +118,14 @@ export const openApiDocument = {
         security: sessionSecurity,
         parameters: [csrfHeader, { $ref: "#/components/parameters/CodeId" }],
         responses: { "204": { description: "Unused code revoked" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/premium-codes/{codeId}": {
+      delete: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/CodeId" }],
+        responses: { "204": { description: "Membership code permanently deleted" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
     "/api/v1/admin/accounting/summary": {
@@ -217,7 +230,7 @@ export const openApiDocument = {
         security: sessionSecurity,
         parameters: [csrfHeader],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/SessionCreate" } } } },
-        responses: { "201": { $ref: "#/components/responses/CourtSession" }, "400": apiErrorResponse, "403": apiErrorResponse },
+        responses: { "201": { $ref: "#/components/responses/CourtSessionBatch" }, "400": apiErrorResponse, "403": apiErrorResponse },
       },
     },
     "/api/v1/admin/court-sessions/{id}": {
@@ -269,6 +282,15 @@ export const openApiDocument = {
         parameters: [csrfHeader, idempotencyHeader, { $ref: "#/components/parameters/UserId" }],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WalletTopUp" } } } },
         responses: { "200": { $ref: "#/components/responses/Wallet" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/wallets/topup": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, idempotencyHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WalletBatchTopUp" } } } },
+        responses: { "200": { description: "Atomic top-up result for each member", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/WalletBatchTopUpResult" } } } } }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
     "/api/v1/admin/check-ins": {
@@ -418,15 +440,6 @@ export const openApiDocument = {
         responses: { "200": { description: "Audit log entries", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/AdminAuditLog" } } } } }, "403": apiErrorResponse },
       },
     },
-    "/api/v1/me/avatar/upload-url": {
-      post: {
-        tags: ["auth"],
-        security: sessionSecurity,
-        parameters: [csrfHeader],
-        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/UploadRequest" } } } },
-        responses: { "200": { $ref: "#/components/responses/SignedUpload" }, "400": apiErrorResponse, "403": apiErrorResponse },
-      },
-    },
     "/api/v1/admin/competitions/{competitionId}/attachment-upload-url": {
       post: {
         tags: ["admin"],
@@ -477,9 +490,10 @@ export const openApiDocument = {
       Health: { description: "Healthy", content: { "application/json": { schema: { $ref: "#/components/schemas/Health" } } } },
       Me: { description: "Current user", content: { "application/json": { schema: { $ref: "#/components/schemas/Me" } } } },
       Membership: { description: "Membership status", content: { "application/json": { schema: { $ref: "#/components/schemas/Membership" } } } },
-      PremiumCode: { description: "Raw Premium code is returned only once", content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCode" } } } },
+      PremiumCode: { description: "Raw Premium code", content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCode" } } } },
       CourtSession: { description: "Court session", content: { "application/json": { schema: { $ref: "#/components/schemas/CourtSession" } } } },
       CourtSessions: { description: "Open court sessions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CourtSession" } } } } },
+      CourtSessionBatch: { description: "Created one-hour court sessions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CourtSession" } } } } },
       Reservation: { description: "Reservation", content: { "application/json": { schema: { $ref: "#/components/schemas/Reservation" } } } },
       CreatedReservation: { description: "Reservation with one-time opaque QR token", content: { "application/json": { schema: { $ref: "#/components/schemas/CreatedReservation" } } } },
       Reservations: { description: "Member reservations", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Reservation" } } } } },
@@ -517,13 +531,15 @@ export const openApiDocument = {
       Health: { type: "object", required: ["status"], properties: { status: { type: "string", enum: ["ok"] } } },
       PortalProfile: {
         type: "object",
-        required: ["identifier", "chineseName", "studentId", "academyRecords", "facultyRecords", "email"],
+        required: ["identifier", "chineseName", "studentId", "academyRecords", "facultyRecords", "department", "grade", "email"],
         properties: {
           identifier: { type: "string", nullable: true },
           chineseName: { type: "string", nullable: true },
           studentId: { type: "string", nullable: true },
           academyRecords: { type: "object", nullable: true, additionalProperties: true },
           facultyRecords: { type: "object", nullable: true, additionalProperties: true },
+          department: { type: "string", nullable: true },
+          grade: { type: "string", nullable: true },
           email: { type: "string", format: "email", nullable: true },
         },
       },
@@ -558,18 +574,51 @@ export const openApiDocument = {
         properties: {
           grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] },
           count: { type: "integer", minimum: 1, maximum: 50 },
+          recipientUserIds: { type: "array", minItems: 1, maxItems: 50, items: { type: "string", format: "uuid" }, description: "Premium membership only; one normal member per generated code" },
         },
       },
       PremiumCode: {
         type: "object",
-        required: ["id", "code", "codePrefix", "grant", "expiresAt"],
+        required: ["id", "code", "codePrefix", "grant", "expiresAt", "recipient", "emailStatus"],
         properties: {
           id: { type: "string", format: "uuid" },
           code: { type: "string" },
           codePrefix: { type: "string" },
           grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] },
           expiresAt: { type: "string", format: "date-time" },
+          recipient: { allOf: [{ $ref: "#/components/schemas/MembershipCodeRecipient" }], nullable: true },
+          emailStatus: { $ref: "#/components/schemas/MembershipCodeEmailStatus" },
         },
+      },
+      PremiumCodeRecord: {
+        type: "object",
+        required: ["id", "code", "codePrefix", "grant", "status", "expiresAt", "createdAt", "redeemedAt", "revokedAt", "recipient", "emailStatus"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          code: { type: "string", nullable: true },
+          codePrefix: { type: "string" },
+          grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] },
+          status: { type: "string", enum: ["UNUSED", "REDEEMED", "REVOKED"] },
+          expiresAt: { type: "string", format: "date-time", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          redeemedAt: { type: "string", format: "date-time", nullable: true },
+          revokedAt: { type: "string", format: "date-time", nullable: true },
+          recipient: { allOf: [{ $ref: "#/components/schemas/MembershipCodeRecipient" }], nullable: true },
+          emailStatus: { $ref: "#/components/schemas/MembershipCodeEmailStatus" },
+        },
+      },
+      MembershipCodeRecipient: {
+        type: "object",
+        required: ["userId", "name", "email"],
+        properties: {
+          userId: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          email: { type: "string", format: "email", nullable: true },
+        },
+      },
+      MembershipCodeEmailStatus: {
+        type: "string",
+        enum: ["NOT_REQUESTED", "PENDING", "PROCESSING", "SENT", "FAILED", "SKIPPED_NO_EMAIL"],
       },
       CashLedgerEntry: {
         type: "object",
@@ -646,6 +695,7 @@ export const openApiDocument = {
             },
           },
           status: { type: "string", enum: ["OPEN", "CANCELLED"] },
+          adminParticipation: { type: "boolean", description: "Whether the current admin has joined this session" },
         },
       },
       Reservation: {
@@ -700,6 +750,8 @@ export const openApiDocument = {
         properties: { balance: { type: "integer", minimum: 0 }, transactions: { type: "array", items: { $ref: "#/components/schemas/WalletTransaction" } } },
       },
       WalletTopUp: { type: "object", required: ["amount"], properties: { amount: { type: "integer", minimum: 1, maximum: 1000000 }, reason: { type: "string", maxLength: 200 } } },
+      WalletBatchTopUp: { type: "object", required: ["userIds", "amount"], properties: { userIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", maxLength: 100 } }, amount: { type: "integer", minimum: 1, maximum: 1000000 }, reason: { type: "string", maxLength: 200 } } },
+      WalletBatchTopUpResult: { type: "object", required: ["userId", "wallet"], properties: { userId: { type: "string" }, wallet: { $ref: "#/components/schemas/Wallet" } } },
       CheckIn: {
         type: "object",
         required: ["qrToken"],
@@ -734,6 +786,7 @@ export const openApiDocument = {
         properties: {
           audience: { type: "string", enum: ["ALL_USERS", "PREMIUM_MEMBERS", "NORMAL_MEMBERS", "SESSION_RESERVERS", "INDIVIDUAL"] },
           individualUserId: { type: "string" },
+          individualUserIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string" } },
           courtSessionId: { type: "string" },
           title: { type: "string", minLength: 1, maxLength: 200 },
           body: { type: "string", minLength: 1, maxLength: 10000 },
@@ -830,7 +883,7 @@ export const openApiDocument = {
       },
       AdminUser: {
         type: "object",
-        required: ["id", "role", "membershipTier", "displayName", "chineseName", "studentId", "email"],
+        required: ["id", "role", "membershipTier", "displayName", "chineseName", "studentId", "department", "grade", "email"],
         properties: {
           id: { type: "string", format: "uuid" },
           role: { type: "string", enum: ["MEMBER", "ADMIN", "SUPER_ADMIN"] },
@@ -838,6 +891,8 @@ export const openApiDocument = {
           displayName: { type: "string", nullable: true },
           chineseName: { type: "string", nullable: true },
           studentId: { type: "string", nullable: true },
+          department: { type: "string", nullable: true },
+          grade: { type: "string", nullable: true },
           email: { type: "string", format: "email", nullable: true },
         },
       },

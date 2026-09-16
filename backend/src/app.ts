@@ -14,7 +14,7 @@ import {
   getSessionCookieOptions,
 } from "./modules/auth/domain/session.js";
 import type { AuthApplication } from "./modules/auth/application/auth-application.js";
-import type { MembershipApplication } from "./modules/membership/application/membership-service.js";
+import type { MembershipApplication, MembershipCodeRecordView, MembershipCodeView } from "./modules/membership/application/membership-service.js";
 import type { ReservationApplication, CourtSessionView, ReservationView } from "./modules/reservations/application/reservation-service.js";
 import type { CheckInApplication } from "./modules/check-in/application/check-in-service.js";
 import type { WalletApplication, WalletView } from "./modules/wallet/application/wallet-service.js";
@@ -142,7 +142,10 @@ const premiumCodeRedeemSchema = z.object({ code: z.string().trim().min(1).max(12
 const premiumCodeCreateSchema = z.object({
   grant: z.enum(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]),
 });
-const premiumCodeBatchSchema = premiumCodeCreateSchema.extend({ count: z.coerce.number().int().min(1).max(50) });
+const premiumCodeBatchSchema = premiumCodeCreateSchema.extend({
+  count: z.coerce.number().int().min(1).max(50),
+  recipientUserIds: z.array(z.string().uuid()).min(1).max(50).optional(),
+});
 const sessionRangeQuerySchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
@@ -161,14 +164,29 @@ const checkInBodySchema = z.object({
   reservationIds: z.array(z.string().min(1).max(100)).max(100).optional(),
 });
 const walletTopUpSchema = z.object({ amount: z.coerce.number().int().min(1).max(1_000_000), reason: z.string().trim().max(200).optional() });
+const walletBatchTopUpSchema = z.object({
+  userIds: z.array(z.string().trim().min(1).max(100)).min(1).max(100),
+  amount: z.coerce.number().int().min(1).max(1_000_000),
+  reason: z.string().trim().max(200).optional(),
+}).superRefine((value, context) => {
+  if (new Set(value.userIds).size !== value.userIds.length) context.addIssue({ code: z.ZodIssueCode.custom, path: ["userIds"], message: "會員不可重複。" });
+});
 const notificationIdParamSchema = z.object({ notificationId: z.string().min(1).max(100) });
 const notificationPublishSchema = z.object({
   audience: z.enum(["ALL_USERS", "PREMIUM_MEMBERS", "NORMAL_MEMBERS", "SESSION_RESERVERS", "INDIVIDUAL"]),
   individualUserId: z.string().min(1).max(100).optional(),
+  individualUserIds: z.array(z.string().min(1).max(100)).min(1).max(100).optional(),
   courtSessionId: z.string().min(1).max(100).optional(),
   title: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(10_000),
   important: z.boolean().default(false),
+}).superRefine((value, context) => {
+  if (value.individualUserIds && new Set(value.individualUserIds).size !== value.individualUserIds.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["individualUserIds"], message: "會員不可重複。" });
+  }
+  if (value.individualUserId && value.individualUserIds) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["individualUserIds"], message: "請使用 individualUserIds，不要同時傳送 individualUserId。" });
+  }
 });
 const competitionCreateSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -215,7 +233,7 @@ const uploadRequestSchema = z.object({
   sizeBytes: z.coerce.number().int().positive().max(5 * 1024 * 1024),
 });
 
-function serializeSession(session: CourtSessionView) {
+function serializeSession(session: CourtSessionView & { adminParticipation?: boolean }) {
   return {
     id: session.id,
     startsAt: session.startsAt.toISOString(),
@@ -224,6 +242,7 @@ function serializeSession(session: CourtSessionView) {
     capacity: session.capacity,
     pricing: session.pricing,
     status: session.status,
+    ...(session.adminParticipation !== undefined ? { adminParticipation: session.adminParticipation } : {}),
   };
 }
 
@@ -245,6 +264,26 @@ function serializeWallet(wallet: WalletView) {
 
 function serializeNotification(notification: NotificationView) {
   return { ...notification, createdAt: notification.createdAt.toISOString(), readAt: notification.readAt?.toISOString() ?? null };
+}
+
+function serializeMembershipCode(result: MembershipCodeView | MembershipCodeRecordView) {
+  return {
+    id: result.id,
+    code: result.code,
+    codePrefix: result.codePrefix,
+    grant: result.grant,
+    ...("status" in result ? { status: result.status } : {}),
+    expiresAt: result.expiresAt?.toISOString() ?? null,
+    ...("status" in result
+      ? {
+          createdAt: result.createdAt.toISOString(),
+          redeemedAt: result.redeemedAt?.toISOString() ?? null,
+          revokedAt: result.revokedAt?.toISOString() ?? null,
+        }
+      : {}),
+    recipient: result.recipient ?? null,
+    emailStatus: result.emailStatus ?? "NOT_REQUESTED",
+  };
 }
 
 function serializeCompetition(competition: CompetitionView) {
@@ -481,6 +520,14 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       });
     });
 
+    app.get("/api/v1/admin/premium-codes", async (request) => {
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      if (!membership.listCodes) throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_LIST_UNAVAILABLE", message: "入會碼清單功能尚未啟用。" });
+      const results = await membership.listCodes();
+      return results.map(serializeMembershipCode);
+    });
+
     app.post("/api/v1/admin/premium-codes", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const user = await requireUser(request, config, auth);
@@ -490,13 +537,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
         createdById: user.id,
         grant: body.grant,
       });
-      return reply.status(201).send({
-        id: result.id,
-        code: result.code,
-        codePrefix: result.codePrefix,
-        grant: result.grant,
-        expiresAt: result.expiresAt.toISOString(),
-      });
+      return reply.status(201).send(serializeMembershipCode(result));
     });
 
     app.post("/api/v1/admin/premium-codes/batch", async (request, reply) => {
@@ -505,14 +546,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       requireAdmin(user);
       const body = premiumCodeBatchSchema.parse(request.body);
       if (!membership.createCodes) throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_BATCH_UNAVAILABLE", message: "批次入會碼功能尚未啟用。" });
-      const results = await membership.createCodes({ createdById: user.id, grant: body.grant, count: body.count });
-      return reply.status(201).send(results.map((result) => ({
-        id: result.id,
-        code: result.code,
-        codePrefix: result.codePrefix,
-        grant: result.grant,
-        expiresAt: result.expiresAt.toISOString(),
-      })));
+      const results = await membership.createCodes({
+        createdById: user.id,
+        grant: body.grant,
+        count: body.count,
+        ...(body.recipientUserIds ? { recipientUserIds: body.recipientUserIds } : {}),
+      });
+      return reply.status(201).send(results.map(serializeMembershipCode));
     });
 
     app.post("/api/v1/admin/premium-codes/:codeId/revoke", async (request, reply) => {
@@ -521,6 +561,16 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       requireAdmin(user);
       const params = z.object({ codeId: z.string().uuid() }).parse(request.params);
       await membership.revokeCode({ codeId: params.codeId, actorAdminId: user.id });
+      return reply.status(204).send();
+    });
+
+    app.delete("/api/v1/admin/premium-codes/:codeId", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const params = z.object({ codeId: z.string().uuid() }).parse(request.params);
+      if (!membership.deleteCode) throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_DELETE_UNAVAILABLE", message: "入會碼刪除功能尚未啟用。" });
+      await membership.deleteCode({ codeId: params.codeId, actorAdminId: user.id });
       return reply.status(204).send();
     });
   }
@@ -593,13 +643,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const startsAt = new Date(body.startsAt);
       const endsAt = new Date(body.endsAt);
       assertWholeHourSession({ startsAt, endsAt });
-      const result = await reservations.createSession({
+      const result = await reservations.createSessions({
         startsAt,
         endsAt,
         courtCount: body.courtCount,
         actorAdminId: user.id,
       });
-      return reply.status(201).send(serializeSession(result));
+      return reply.status(201).send(result.map(serializeSession));
     });
 
     app.post("/api/v1/admin/court-sessions/:id/lock", async (request, reply) => {
@@ -682,6 +732,25 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       return serializeWallet(await wallet.getWallet(user.id));
     });
 
+    app.post("/api/v1/admin/wallets/topup", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const body = walletBatchTopUpSchema.parse(request.body);
+      const idempotencyHeader = request.headers["idempotency-key"];
+      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+      if (!idempotencyKey) throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
+      if (!wallet.topUpMany) throw new AppError({ statusCode: 501, code: "WALLET_BATCH_TOPUP_UNAVAILABLE", message: "批次 Token 加值功能尚未啟用。" });
+      const results = await wallet.topUpMany({
+        userIds: body.userIds,
+        operatorAdminId: admin.id,
+        amount: body.amount,
+        idempotencyKey,
+        ...(body.reason ? { reason: body.reason } : {}),
+      });
+      return reply.send(results.map((result) => ({ userId: result.userId, wallet: serializeWallet(result.wallet) })));
+    });
+
     app.post("/api/v1/admin/wallets/:userId/topup", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const admin = await requireUser(request, config, auth);
@@ -708,8 +777,8 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       requireAdmin(adminUser);
       const query = cashSummaryQuerySchema.parse(request.query ?? {});
       const now = new Date();
-      const from = query.from ? new Date(query.from) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      const to = query.to ? new Date(query.to) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const from = query.from ? new Date(query.from) : new Date(0);
+      const to = query.to ? new Date(query.to) : now;
       const result = await accounting.getSummary({ from, to });
       return { ...result, entries: result.entries.map(serializeCashLedgerEntry) };
     });
@@ -719,8 +788,8 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       requireAdmin(adminUser);
       const query = cashSummaryQuerySchema.parse(request.query ?? {});
       const now = new Date();
-      const from = query.from ? new Date(query.from) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      const to = query.to ? new Date(query.to) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const from = query.from ? new Date(query.from) : new Date(0);
+      const to = query.to ? new Date(query.to) : now;
       const result = await accounting.getSummary({ from, to });
       return result.entries.map(serializeCashLedgerEntry);
     });
@@ -830,6 +899,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
         important: body.important,
         createdById: admin.id,
         ...(body.individualUserId ? { individualUserId: body.individualUserId } : {}),
+        ...(body.individualUserIds ? { individualUserIds: body.individualUserIds } : {}),
         ...(body.courtSessionId ? { courtSessionId: body.courtSessionId } : {}),
       });
       return reply.status(201).send(result);
@@ -901,7 +971,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     app.get("/api/v1/admin/dashboard", async (request) => {
       const actor = await requireUser(request, config, auth);
       requireAdmin(actor);
-      return serializeAdminDashboard(await admin.getDashboard());
+      return serializeAdminDashboard(await admin.getDashboard({ viewerAdminId: actor.id }));
     });
 
     app.get("/api/v1/admin/dashboard/details", async (request) => {
@@ -961,14 +1031,6 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
   }
 
   if (storage) {
-    app.post("/api/v1/me/avatar/upload-url", async (request, reply) => {
-      await requireCsrf(request, config, auth);
-      const user = await requireUser(request, config, auth);
-      const body = uploadRequestSchema.parse(request.body);
-      const upload = await storage.createAvatarUpload({ ...body, userId: user.id });
-      return reply.send(serializeSignedUpload(upload));
-    });
-
     app.post("/api/v1/admin/competitions/:competitionId/attachment-upload-url", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const adminUser = await requireUser(request, config, auth);

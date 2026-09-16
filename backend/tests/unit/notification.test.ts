@@ -20,6 +20,10 @@ describe("notification audience and delivery", () => {
     expect(selectNotificationRecipients("SESSION_RESERVERS", users).map((user) => user.userId)).toEqual(["premium", "no-email"]);
   });
 
+  it("selects multiple explicitly targeted members for one notification", () => {
+    expect(selectNotificationRecipients("INDIVIDUAL", users, ["normal", "no-email"]).map((user) => user.userId)).toEqual(["normal", "no-email"]);
+  });
+
   it("marks successful email delivery as sent and retryable failure as failed", () => {
     expect(deliveryStatusAfterSend({ success: true, hasEmail: true })).toBe("SENT");
     expect(deliveryStatusAfterSend({ success: false, hasEmail: true })).toBe("FAILED");

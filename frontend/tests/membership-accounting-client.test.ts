@@ -14,7 +14,7 @@ afterEach(() => {
 describe("membership, accounting and QR API client", () => {
   it("creates a typed seven-day membership code", async () => {
     vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
-    const result = { id: "code-1", code: "NCU-ABC", codePrefix: "NCU-ABC", grant: "ADMIN_ROLE", expiresAt: "2026-09-23T00:00:00.000Z" };
+    const result = { id: "code-1", code: "NCU-ABC", codePrefix: "NCU-ABC", grant: "ADMIN_ROLE", expiresAt: "2026-09-23T00:00:00.000Z", recipient: null, emailStatus: "NOT_REQUESTED" as const };
     const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(result), { status: 201 }));
 
     await expect(createAdminMembershipCode({ grant: "ADMIN_ROLE" }, "http://localhost:3000")).resolves.toEqual(result);

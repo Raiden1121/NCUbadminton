@@ -13,12 +13,17 @@ describe("API contracts", () => {
         studentId: null,
         academyRecords: null,
         facultyRecords: null,
+        department: null,
+        grade: null,
         email: null,
       },
     });
 
     expect(result.portal.studentId).toBeNull();
+    expect(result.portal.department).toBeNull();
+    expect(result.portal.grade).toBeNull();
     expect(result).not.toHaveProperty("accessToken");
+    expect(result).not.toHaveProperty("avatarUrl");
   });
 
   it("requires a stable machine-readable error code", () => {

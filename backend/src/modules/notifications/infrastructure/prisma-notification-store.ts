@@ -69,6 +69,7 @@ export class PrismaNotificationStore implements NotificationStore {
   async publish(input: {
     audience: NotificationAudience;
     individualUserId?: string;
+    individualUserIds?: string[];
     courtSessionId?: string;
     title: string;
     body: string;
@@ -77,9 +78,10 @@ export class PrismaNotificationStore implements NotificationStore {
   }): Promise<{ id: string; recipientCount: number }> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
+      const individualUserIds = input.individualUserIds ?? (input.individualUserId ? [input.individualUserId] : []);
       const users = await tx.user.findMany({
-        where: input.audience === "INDIVIDUAL" && input.individualUserId
-          ? { id: input.individualUserId }
+        where: input.audience === "INDIVIDUAL"
+          ? { id: { in: individualUserIds } }
           : input.audience === "SESSION_RESERVERS" && input.courtSessionId
           ? { reservations: { some: { courtSessionId: input.courtSessionId, status: { in: ["CONFIRMED", "WAITLISTED"] } } } }
             : {},
@@ -90,8 +92,9 @@ export class PrismaNotificationStore implements NotificationStore {
           reservations: input.courtSessionId ? { where: { courtSessionId: input.courtSessionId }, select: { id: true } } : false,
         },
       });
-      const candidates = users.map((user) => notificationCandidate(user, now, user.reservations.length > 0));
-      const recipients = selectNotificationRecipients(input.audience, candidates, input.individualUserId);
+      const candidates = users.map((user) => notificationCandidate(user, now, Boolean(user.reservations?.length)));
+      const individualUserTargets = individualUserIds.length > 0 ? individualUserIds : undefined;
+      const recipients = selectNotificationRecipients(input.audience, candidates, individualUserTargets);
       const notification = await tx.notification.create({
         data: {
           audience: input.audience,

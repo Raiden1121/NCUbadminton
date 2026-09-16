@@ -15,7 +15,7 @@ if (!config.GMAIL_SMTP_USER || !config.GMAIL_SMTP_APP_PASSWORD || !config.EMAIL_
 const prisma = createPrismaClient();
 try {
   const result = await runEmailDeliveryBatch({
-    store: new PrismaEmailDeliveryStore(prisma),
+    store: new PrismaEmailDeliveryStore(prisma, config.PREMIUM_CODE_PEPPER),
     send: createGmailSmtpSender({
       user: config.GMAIL_SMTP_USER,
       appPassword: config.GMAIL_SMTP_APP_PASSWORD,

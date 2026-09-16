@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createPremiumCodeValue,
+  decryptPremiumCode,
+  encryptPremiumCode,
   hashPremiumCode,
   membershipCodeExpiresAt,
   normalizePremiumCode,
@@ -38,6 +40,40 @@ describe("premium code domain", () => {
     await expect(application.createCodes?.({ createdById: "admin-1", grant: "PREMIUM_MEMBERSHIP", count: 51 })).rejects.toMatchObject({ code: "MEMBERSHIP_CODE_COUNT_INVALID" });
   });
 
+  it("passes one designated recipient per targeted code", async () => {
+    let receivedRecipients: string[] | undefined;
+    const application = createMembershipApplication({
+      pepper: "test-pepper",
+      store: {
+        getMembership: async () => ({ tier: "NORMAL", expiresAt: null }),
+        createCode: async () => { throw new Error("single code path should not be used"); },
+        createCodes: async (input) => {
+          receivedRecipients = input.recipientUserIds;
+          return input.recipientUserIds!.map((recipientUserId, index) => ({
+            id: `code-${index}`,
+            code: `NCU-${index}`,
+            codePrefix: `NCU-${index}`,
+            grant: input.grant,
+            expiresAt: new Date("2026-09-23T00:00:00.000Z"),
+            recipient: { userId: recipientUserId, name: `Member ${index}`, email: `${recipientUserId}@example.test` },
+            emailStatus: "PENDING" as const,
+          }));
+        },
+        revokeCode: async () => undefined,
+        redeem: async () => ({ premiumExpiresAt: new Date("2026-10-16T00:00:00.000Z"), membershipTier: "NORMAL", expectedGraduationAt: null }),
+      },
+      now: () => new Date("2026-09-16T00:00:00.000Z"),
+    });
+
+    await expect(application.createCodes?.({
+      createdById: "admin-1",
+      grant: "PREMIUM_MEMBERSHIP",
+      count: 2,
+      recipientUserIds: ["member-1", "member-2"],
+    })).resolves.toHaveLength(2);
+    expect(receivedRecipients).toEqual(["member-1", "member-2"]);
+  });
+
   it("normalizes user input before hashing", () => {
     expect(normalizePremiumCode(" ncu-abc 123 ")).toBe("NCU-ABC123");
     expect(hashPremiumCode(" ncu-abc 123 ", "test-pepper")).toBe(
@@ -49,6 +85,12 @@ describe("premium code domain", () => {
     const value = createPremiumCodeValue(() => Buffer.from("123456789012345678", "hex"));
     expect(value).toBe("NCU-123456789012345678");
     expect(value.slice(0, 8)).toBe("NCU-1234");
+  });
+
+  it("encrypts and decrypts a generated code without storing it as plaintext", () => {
+    const encrypted = encryptPremiumCode("NCU-SECRET", "test-code-secret");
+    expect(encrypted).not.toContain("NCU-SECRET");
+    expect(decryptPremiumCode(encrypted, "test-code-secret")).toBe("NCU-SECRET");
   });
 
   it("expires an access code exactly seven days after creation", () => {

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useOutletContext } from "react-router-dom";
-import { CircleUserRound, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useCurrentUser } from "../lib/current-user.js";
 import type { AuthenticatedOutletContext } from "../lib/auth-context.js";
 import { isAdminRole } from "../lib/roles.js";
@@ -53,6 +53,7 @@ function MembershipCodeForm() {
 export function ProfilePage() {
   const { data: me } = useCurrentUser();
   const { onLogout } = useOutletContext<AuthenticatedOutletContext>();
+  const queryClient = useQueryClient();
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const displayName = me?.portal.chineseName || "會員";
   const isAdmin = isAdminRole(me?.role);
@@ -63,8 +64,15 @@ export function ProfilePage() {
         <div><span className="eyebrow">ACCOUNT</span><h2>個人資料</h2><p>資料由 NCU Portal 同步，選填欄位可保持空白。</p></div>
       </section>
       <section className="profile-card panel">
-        <div className="profile-hero"><div className="profile-avatar">{me?.portal.chineseName ? displayName.slice(0, 1) : <CircleUserRound aria-hidden="true" size={29} strokeWidth={1.7} />}</div><div><span className="eyebrow">PORTAL IDENTITY</span><h3>{displayName}</h3><p>NCU Portal 會員</p></div><span className={`role-badge ${isAdmin ? "role-admin" : ""}`}>{me?.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : me?.role === "ADMIN" ? "ADMIN" : "MEMBER"}</span></div>
-        <div className="profile-section"><span className="section-label">基本資料</span><div className="profile-fields"><Field label="中文姓名" value={me?.portal.chineseName ?? null} /><Field label="學號" value={me?.portal.studentId ?? null} /><Field label="Email" value={me?.portal.email ?? null} /></div></div>
+        <div className="profile-hero">
+          <div className="profile-identity">
+            <span className="eyebrow">PORTAL IDENTITY</span>
+            <h3>{displayName}</h3>
+            <p>NCU Portal 會員</p>
+          </div>
+          <span className={`role-badge ${isAdmin ? "role-admin" : ""}`}>{me?.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : me?.role === "ADMIN" ? "ADMIN" : "MEMBER"}</span>
+        </div>
+        <div className="profile-section"><span className="section-label">基本資料</span><div className="profile-fields"><Field label="中文姓名" value={me?.portal.chineseName ?? null} /><Field label="Email" value={me?.portal.email ?? null} /><Field label="科系" value={me?.portal.department ?? null} /><Field label="年級" value={me?.portal.grade ?? null} /></div></div>
         {!isAdmin && <div className="profile-section"><span className="section-label">會員資格</span><div className="membership-detail"><span className="membership-dot" /><div><strong>{me?.membership.tier === "PREMIUM" ? "Premium 會員" : "一般會員"}</strong><p>{me?.membership.expiresAt ? `有效至 ${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))}` : me?.membership.expectedGraduationAt ? `Portal 預計畢業日：${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expectedGraduationAt))}` : "尚未設定 Premium 資格"}</p></div></div><MembershipCodeForm /></div>}
         <div className="profile-section profile-actions">
           <div><span className="section-label">帳號操作</span><p>結束目前的 NCU Portal 登入工作階段。</p></div>

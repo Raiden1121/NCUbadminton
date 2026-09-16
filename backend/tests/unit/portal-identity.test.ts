@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePortalIdentity } from "../../src/modules/auth/domain/portal-identity.js";
+import { getAcademicProfile, normalizePortalIdentity } from "../../src/modules/auth/domain/portal-identity.js";
 
 describe("normalizePortalIdentity", () => {
   it("keeps the selected Portal fields and represents a 64-bit id safely", () => {
@@ -41,5 +41,17 @@ describe("normalizePortalIdentity", () => {
       facultyRecords: null,
       email: null,
     });
+  });
+
+  it("derives department and grade from the selected Portal records", () => {
+    expect(getAcademicProfile({
+      academyRecords: { grade: "三年級" },
+      facultyRecords: { unit: "資訊管理學系" },
+    })).toEqual({ department: "資訊管理學系", grade: "三年級" });
+
+    expect(getAcademicProfile({
+      academyRecords: { name: "資訊管理學系 三年級甲班" },
+      facultyRecords: null,
+    })).toEqual({ department: "資訊管理學系", grade: "三年級" });
   });
 });

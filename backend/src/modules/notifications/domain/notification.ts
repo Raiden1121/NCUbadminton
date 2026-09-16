@@ -8,26 +8,33 @@ export interface NotificationRecipientCandidate {
   sessionReserver: boolean;
 }
 
+type IndividualUserTarget = readonly string[] | string;
+
+function normalizeIndividualUserTargets(targets?: IndividualUserTarget): readonly string[] {
+  if (!targets) return [];
+  return typeof targets === "string" ? [targets] : targets;
+}
+
 export function notificationAudienceMatches(
   audience: NotificationAudience,
   candidate: NotificationRecipientCandidate,
-  individualUserId?: string,
+  individualUserTargets?: IndividualUserTarget,
 ): boolean {
   switch (audience) {
     case "ALL_USERS": return true;
     case "PREMIUM_MEMBERS": return candidate.tier === "PREMIUM";
     case "NORMAL_MEMBERS": return candidate.tier === "NORMAL";
     case "SESSION_RESERVERS": return candidate.sessionReserver;
-    case "INDIVIDUAL": return individualUserId === candidate.userId;
+    case "INDIVIDUAL": return normalizeIndividualUserTargets(individualUserTargets).includes(candidate.userId);
   }
 }
 
 export function selectNotificationRecipients(
   audience: NotificationAudience,
   candidates: NotificationRecipientCandidate[],
-  individualUserId?: string,
+  individualUserTargets?: IndividualUserTarget,
 ): NotificationRecipientCandidate[] {
-  return candidates.filter((candidate) => notificationAudienceMatches(audience, candidate, individualUserId));
+  return candidates.filter((candidate) => notificationAudienceMatches(audience, candidate, individualUserTargets));
 }
 
 export function deliveryStatusAfterSend(input: { success: boolean; hasEmail: boolean }): NotificationDeliveryStatus {

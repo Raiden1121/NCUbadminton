@@ -1,6 +1,7 @@
 import { PrismaClient, Prisma } from "@prisma/client";
 import type { MeResponse } from "@ncu-mis-badminton/api-contract";
 import type { AuthStore } from "../application/auth-service.js";
+import { getAcademicProfile } from "../domain/portal-identity.js";
 import type { NormalizedPortalIdentity, PortalRecord } from "../domain/portal-identity.js";
 import type { ProvisionedAccount } from "../application/provision-user.js";
 import { effectiveMembership } from "../../membership/domain/graduation.js";
@@ -206,6 +207,10 @@ export class PrismaAuthStore implements AuthStore {
     });
     if (!user) return null;
     const now = new Date();
+    const academicProfile = getAcademicProfile({
+      academyRecords: user.portalIdentity?.academyRecords,
+      facultyRecords: user.portalIdentity?.facultyRecords,
+    });
     const membership = user.membership
       ? effectiveMembership({
           tier: user.membership.tier,
@@ -229,6 +234,8 @@ export class PrismaAuthStore implements AuthStore {
         studentId: user.portalIdentity?.studentId ?? null,
         academyRecords: toRecord(user.portalIdentity?.academyRecords),
         facultyRecords: toRecord(user.portalIdentity?.facultyRecords),
+        department: academicProfile.department,
+        grade: academicProfile.grade,
         email: user.portalIdentity?.email ?? null,
       },
     };

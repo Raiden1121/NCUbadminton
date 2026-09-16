@@ -13,6 +13,7 @@ import { NotificationsPage } from "./pages/NotificationsPage.js";
 import { AdminDashboardPage } from "./pages/AdminDashboardPage.js";
 import { CompetitionsPage } from "./pages/CompetitionsPage.js";
 import { AdminOperationsPage } from "./pages/AdminOperationsPage.js";
+import { AdminMembershipCodesPage } from "./pages/AdminMembershipCodesPage.js";
 import { CheckInPage } from "./pages/CheckInPage.js";
 import { isAdminRole } from "./lib/roles.js";
 import { getLandingPath } from "./lib/navigation.js";
@@ -135,6 +136,7 @@ export default function App() {
         <Route element={<AdminOnlyLayout />}>
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/operations" element={<AdminOperationsPage />} />
+          <Route path="/admin/membership-codes" element={<AdminMembershipCodesPage />} />
           <Route path="/admin/scan" element={<CheckInPage />} />
         </Route>
         <Route path="/profile" element={<ProfilePage />} />

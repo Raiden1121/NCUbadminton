@@ -49,13 +49,43 @@ describe("Prisma admin store", () => {
     });
   });
 
+  it("marks the current admin participation on recent sessions", async () => {
+    const findMany = vi.fn(async () => [{
+      id: "session-1",
+      startsAt: new Date("2026-09-20T10:00:00.000Z"),
+      endsAt: new Date("2026-09-20T12:00:00.000Z"),
+      courtCount: 2,
+      capacity: 16,
+      status: "OPEN" as const,
+    }]);
+    const participationFindMany = vi.fn(async () => [{ courtSessionId: "session-1" }]);
+    const count = vi.fn(async () => 0);
+    const prisma = {
+      user: { count },
+      membership: { count },
+      courtSession: { count, findMany },
+      adminParticipation: { findMany: participationFindMany },
+      reservation: { count },
+      penalty: { count },
+      outboxJob: { count },
+    } as unknown as PrismaClient;
+
+    const dashboard = await new PrismaAdminStore(prisma).getDashboard({ viewerAdminId: "admin-1" });
+
+    expect(dashboard.recentSessions).toEqual([expect.objectContaining({ id: "session-1", adminParticipation: true })]);
+    expect(participationFindMany).toHaveBeenCalledWith({
+      where: { adminUserId: "admin-1", courtSessionId: { in: ["session-1"] }, cancelledAt: null },
+      select: { courtSessionId: true },
+    });
+  });
+
   it("returns searchable user summaries for admin operations", async () => {
     const findMany = vi.fn(async () => [{
       id: "user-1",
       role: "MEMBER" as const,
       displayName: null,
       createdAt: new Date("2026-09-15T00:00:00.000Z"),
-      portalIdentity: { identifier: "ray", chineseName: "陳宇睿", studentId: null, email: null },
+      portalIdentity: { identifier: "ray", chineseName: "陳宇睿", studentId: null, academyRecords: { grade: "三年級" }, facultyRecords: { unit: "資訊管理學系" }, email: null },
       membership: { tier: "NORMAL" as const },
     }]);
     const prisma = {
@@ -69,6 +99,8 @@ describe("Prisma admin store", () => {
       displayName: null,
       chineseName: "陳宇睿",
       studentId: null,
+      department: "資訊管理學系",
+      grade: "三年級",
       email: null,
     }]);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 50, orderBy: { createdAt: "asc" } }));

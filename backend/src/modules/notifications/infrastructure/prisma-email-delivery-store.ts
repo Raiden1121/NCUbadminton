@@ -1,8 +1,9 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import type { EmailDelivery, EmailDeliveryStore } from "../application/email-worker.js";
+import { decryptPremiumCode, formatMembershipCodeEmail } from "../../membership/domain/premium-code.js";
 
 export class PrismaEmailDeliveryStore implements EmailDeliveryStore {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly prisma: PrismaClient, private readonly codePepper: string) {}
 
   async claimPending(): Promise<EmailDelivery[]> {
     return this.prisma.$transaction(async (tx) => {
@@ -30,12 +31,20 @@ export class PrismaEmailDeliveryStore implements EmailDeliveryStore {
         include: {
           notification: true,
           user: { include: { portalIdentity: { select: { email: true } } } },
+          premiumCode: { select: { codeCiphertext: true, expiresAt: true } },
         },
         orderBy: { createdAt: "asc" },
       });
       return rows.flatMap((row) => {
         const email = row.user.portalIdentity?.email;
-        return email ? [{ id: row.id, email, subject: row.notification.title, body: row.notification.body }] : [];
+        if (!email) return [];
+        if (!row.premiumCode) return [{ id: row.id, email, subject: row.notification.title, body: row.notification.body }];
+        if (!row.premiumCode.codeCiphertext) throw new Error("Targeted membership code has no encrypted display value");
+        const message = formatMembershipCodeEmail({
+          code: decryptPremiumCode(row.premiumCode.codeCiphertext, this.codePepper),
+          expiresAt: row.premiumCode.expiresAt ?? new Date(),
+        });
+        return [{ id: row.id, email, subject: message.subject, body: message.body }];
       });
     });
   }

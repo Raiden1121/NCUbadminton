@@ -10,12 +10,10 @@ export function validateUpload(input: { contentType: string; sizeBytes: number }
   return input;
 }
 
-export function buildUploadObjectPath(input: { kind: "avatar" | "competition"; ownerId: string; fileName: string }): string {
+export function buildUploadObjectPath(input: { ownerId: string; fileName: string }): string {
   if (!/^[A-Za-z0-9_-]+$/.test(input.ownerId)) throw new Error("Invalid upload owner");
   if (!input.fileName || input.fileName !== path.basename(input.fileName) || input.fileName.includes("..")) throw new Error("Unsafe upload filename");
   const safeName = input.fileName.trim().replace(/\s+/g, "-").replace(/[^A-Za-z0-9._-]/g, "-");
   if (!safeName || safeName === "." || safeName === "-") throw new Error("Unsafe upload filename");
-  return input.kind === "avatar"
-    ? `users/${input.ownerId}/avatar/${randomUUID()}-${safeName}`
-    : `competitions/${input.ownerId}/${randomUUID()}-${safeName}`;
+  return `competitions/${input.ownerId}/${randomUUID()}-${safeName}`;
 }

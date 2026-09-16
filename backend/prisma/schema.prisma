@@ -115,52 +115,52 @@ enum OutboxJobStatus {
 }
 
 model User {
-  id                       String                 @id @default(uuid()) @db.Uuid
-  role                     UserRole               @default(MEMBER)
-  displayName              String?
-  avatarObjectPath         String?
-  createdAt                DateTime               @default(now()) @db.Timestamptz(6)
-  updatedAt                DateTime               @updatedAt @db.Timestamptz(6)
-  portalIdentity           PortalIdentity?
-  membership               Membership?
-  wallet                   Wallet?
-  authSessions             AuthSession[]
-  bookingGroups            BookingGroup[]
-  reservations             Reservation[]
-  premiumRedemptions       PremiumRedemption[]
-  payments                 Payment[]              @relation("PaymentOwner")
-  adminParticipations      AdminParticipation[]
-  violations               Violation[]
-  penalties                Penalty[]
-  createdNotifications     Notification[]         @relation("NotificationCreator")
-  notificationRecipients   NotificationRecipient[]
-  notificationDeliveries  NotificationDelivery[]
-  auditLogs                AuditLog[]              @relation("AuditActor")
-  operatedWalletTransactions WalletTransaction[]  @relation("WalletOperator")
-  operatedPayments         Payment[]              @relation("PaymentOperator")
-  checkIns                 CheckIn[]              @relation("CheckInOperator")
-  cashLedgerEntries        CashLedgerEntry[]     @relation("CashLedgerMember")
-  operatedCashLedgerEntries CashLedgerEntry[]    @relation("CashLedgerOperator")
-  voidedCashLedgerEntries  CashLedgerEntry[]     @relation("CashLedgerVoidOperator")
+  id                         String                  @id @default(uuid()) @db.Uuid
+  role                       UserRole                @default(MEMBER)
+  displayName                String?
+  createdAt                  DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt                  DateTime                @updatedAt @db.Timestamptz(6)
+  portalIdentity             PortalIdentity?
+  membership                 Membership?
+  wallet                     Wallet?
+  authSessions               AuthSession[]
+  bookingGroups              BookingGroup[]
+  reservations               Reservation[]
+  premiumRedemptions         PremiumRedemption[]
+  receivedPremiumCodes       PremiumCode[]           @relation("PremiumCodeRecipient")
+  payments                   Payment[]               @relation("PaymentOwner")
+  adminParticipations        AdminParticipation[]
+  violations                 Violation[]
+  penalties                  Penalty[]
+  createdNotifications       Notification[]          @relation("NotificationCreator")
+  notificationRecipients     NotificationRecipient[]
+  notificationDeliveries     NotificationDelivery[]
+  auditLogs                  AuditLog[]              @relation("AuditActor")
+  operatedWalletTransactions WalletTransaction[]     @relation("WalletOperator")
+  operatedPayments           Payment[]               @relation("PaymentOperator")
+  checkIns                   CheckIn[]               @relation("CheckInOperator")
+  cashLedgerEntries          CashLedgerEntry[]       @relation("CashLedgerMember")
+  operatedCashLedgerEntries  CashLedgerEntry[]       @relation("CashLedgerOperator")
+  voidedCashLedgerEntries    CashLedgerEntry[]       @relation("CashLedgerVoidOperator")
 
   @@index([role])
 }
 
 model PortalIdentity {
-  id               String   @id @default(uuid()) @db.Uuid
-  userId           String   @unique @db.Uuid
-  provider          String   @default("ncu-portal")
-  portalId         BigInt
-  identifier       String?
-  chineseName      String?
-  studentId        String?
-  academyRecords   Json?
-  facultyRecords   Json?
-  email            String?
-  syncedAt         DateTime @db.Timestamptz(6)
-  createdAt        DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @db.Uuid
+  provider       String   @default("ncu-portal")
+  portalId       BigInt
+  identifier     String?
+  chineseName    String?
+  studentId      String?
+  academyRecords Json?
+  facultyRecords Json?
+  email          String?
+  syncedAt       DateTime @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, portalId])
   @@index([identifier])
@@ -168,30 +168,30 @@ model PortalIdentity {
 }
 
 model Membership {
-  id                    String          @id @default(uuid()) @db.Uuid
-  userId                String          @unique @db.Uuid
-  tier                  MembershipTier  @default(NORMAL)
-  expectedGraduationAt  DateTime?       @db.Timestamptz(6)
-  premiumStartedAt      DateTime?       @db.Timestamptz(6)
-  premiumExpiresAt      DateTime?       @db.Timestamptz(6)
-  createdAt             DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt             DateTime        @updatedAt @db.Timestamptz(6)
-  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                   String         @id @default(uuid()) @db.Uuid
+  userId               String         @unique @db.Uuid
+  tier                 MembershipTier @default(NORMAL)
+  expectedGraduationAt DateTime?      @db.Timestamptz(6)
+  premiumStartedAt     DateTime?      @db.Timestamptz(6)
+  premiumExpiresAt     DateTime?      @db.Timestamptz(6)
+  createdAt            DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime       @updatedAt @db.Timestamptz(6)
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tier, premiumExpiresAt])
 }
 
 model AuthSession {
-  id             String    @id @default(uuid()) @db.Uuid
-  userId         String    @db.Uuid
-  tokenHash      String    @unique
-  csrfTokenHash  String
-  expiresAt      DateTime  @db.Timestamptz(6)
-  lastSeenAt     DateTime  @db.Timestamptz(6)
-  revokedAt      DateTime? @db.Timestamptz(6)
-  userAgent      String?
-  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  tokenHash     String    @unique
+  csrfTokenHash String
+  expiresAt     DateTime  @db.Timestamptz(6)
+  lastSeenAt    DateTime  @db.Timestamptz(6)
+  revokedAt     DateTime? @db.Timestamptz(6)
+  userAgent     String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
   @@index([expiresAt, revokedAt])
@@ -210,88 +210,93 @@ model OAuthLoginAttempt {
 }
 
 model PremiumCode {
-  id           String            @id @default(uuid()) @db.Uuid
-  codeHash     String            @unique
-  codePrefix   String
-  durationDays Int               @default(30)
-  grant        MembershipCodeGrant @default(PREMIUM_MEMBERSHIP)
-  status       PremiumCodeStatus @default(UNUSED)
-  expiresAt    DateTime?         @db.Timestamptz(6)
-  redeemedAt   DateTime?         @db.Timestamptz(6)
-  revokedAt    DateTime?         @db.Timestamptz(6)
-  createdById  String?           @db.Uuid
-  createdAt    DateTime          @default(now()) @db.Timestamptz(6)
-  redemption   PremiumRedemption?
+  id              String                @id @default(uuid()) @db.Uuid
+  codeHash        String                @unique
+  codeCiphertext  String?
+  codePrefix      String
+  durationDays    Int                   @default(30)
+  grant           MembershipCodeGrant   @default(PREMIUM_MEMBERSHIP)
+  status          PremiumCodeStatus     @default(UNUSED)
+  expiresAt       DateTime?             @db.Timestamptz(6)
+  redeemedAt      DateTime?             @db.Timestamptz(6)
+  revokedAt       DateTime?             @db.Timestamptz(6)
+  createdById     String?               @db.Uuid
+  recipientUserId String?               @db.Uuid
+  createdAt       DateTime              @default(now()) @db.Timestamptz(6)
+  redemption      PremiumRedemption?
+  recipientUser   User?                 @relation("PremiumCodeRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  emailDelivery   NotificationDelivery?
 
   @@index([status, expiresAt])
+  @@index([recipientUserId, status])
 }
 
 model PremiumRedemption {
-  id             String       @id @default(uuid()) @db.Uuid
-  premiumCodeId  String       @unique @db.Uuid
-  userId         String       @db.Uuid
-  redeemedAt     DateTime     @db.Timestamptz(6)
-  premiumCode    PremiumCode  @relation(fields: [premiumCodeId], references: [id], onDelete: Restrict)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id            String      @id @default(uuid()) @db.Uuid
+  premiumCodeId String      @unique @db.Uuid
+  userId        String      @db.Uuid
+  redeemedAt    DateTime    @db.Timestamptz(6)
+  premiumCode   PremiumCode @relation(fields: [premiumCodeId], references: [id], onDelete: Restrict)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, redeemedAt])
 }
 
 model CourtSession {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  startsAt              DateTime               @db.Timestamptz(6)
-  endsAt                DateTime               @db.Timestamptz(6)
-  courtCount            Int
-  capacity              Int
-  fee                   Int                    @default(0)
-  status                CourtSessionStatus     @default(OPEN)
-  rankingLockedAt       DateTime?              @db.Timestamptz(6)
-  cancelledAt           DateTime?              @db.Timestamptz(6)
-  createdAt             DateTime               @default(now()) @db.Timestamptz(6)
-  updatedAt             DateTime               @updatedAt @db.Timestamptz(6)
-  reservations          Reservation[]
-  adminParticipations   AdminParticipation[]
+  id                  String               @id @default(uuid()) @db.Uuid
+  startsAt            DateTime             @db.Timestamptz(6)
+  endsAt              DateTime             @db.Timestamptz(6)
+  courtCount          Int
+  capacity            Int
+  fee                 Int                  @default(0)
+  status              CourtSessionStatus   @default(OPEN)
+  rankingLockedAt     DateTime?            @db.Timestamptz(6)
+  cancelledAt         DateTime?            @db.Timestamptz(6)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(6)
+  reservations        Reservation[]
+  adminParticipations AdminParticipation[]
 
   @@unique([startsAt, endsAt])
   @@index([startsAt, status])
 }
 
 model BookingGroup {
-  id             String          @id @default(uuid()) @db.Uuid
-  userId         String          @db.Uuid
-  qrTokenHash    String          @unique
-  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
-  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
-  reservations   Reservation[]
-  payments       Payment[]
-  checkIns       CheckIn[]
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @db.Uuid
+  qrTokenHash  String        @unique
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(6)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reservations Reservation[]
+  payments     Payment[]
+  checkIns     CheckIn[]
 
   @@index([userId, createdAt])
 }
 
 model Reservation {
-  id                          String                  @id @default(uuid()) @db.Uuid
-  bookingGroupId              String                  @db.Uuid
-  courtSessionId              String                  @db.Uuid
-  userId                      String                  @db.Uuid
-  status                      ReservationStatus      @default(CONFIRMED)
-  rank                        Int?
-  waitlistPosition            Int?
-  lockedRank                  Int?
-  fee                         Int                     @default(0)
-  reservedAt                  DateTime                @default(now()) @db.Timestamptz(6)
-  cancelledAt                 DateTime?               @db.Timestamptz(6)
-  checkedInAt                 DateTime?               @db.Timestamptz(6)
-  noShowAt                    DateTime?               @db.Timestamptz(6)
-  cancellationReason          String?
-  bookingGroup                BookingGroup            @relation(fields: [bookingGroupId], references: [id], onDelete: Restrict)
-  courtSession                CourtSession            @relation(fields: [courtSessionId], references: [id], onDelete: Restrict)
-  user                        User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
-  violation                   Violation?
-  checkIn                     CheckIn?
-  paymentAllocations          PaymentReservation[]
-  walletTransactions          WalletTransaction[]     @relation("ReservationWalletTransactions")
+  id                 String               @id @default(uuid()) @db.Uuid
+  bookingGroupId     String               @db.Uuid
+  courtSessionId     String               @db.Uuid
+  userId             String               @db.Uuid
+  status             ReservationStatus    @default(CONFIRMED)
+  rank               Int?
+  waitlistPosition   Int?
+  lockedRank         Int?
+  fee                Int                  @default(0)
+  reservedAt         DateTime             @default(now()) @db.Timestamptz(6)
+  cancelledAt        DateTime?            @db.Timestamptz(6)
+  checkedInAt        DateTime?            @db.Timestamptz(6)
+  noShowAt           DateTime?            @db.Timestamptz(6)
+  cancellationReason String?
+  bookingGroup       BookingGroup         @relation(fields: [bookingGroupId], references: [id], onDelete: Restrict)
+  courtSession       CourtSession         @relation(fields: [courtSessionId], references: [id], onDelete: Restrict)
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  violation          Violation?
+  checkIn            CheckIn?
+  paymentAllocations PaymentReservation[]
+  walletTransactions WalletTransaction[]  @relation("ReservationWalletTransactions")
 
   @@unique([bookingGroupId, courtSessionId])
   @@index([courtSessionId, status, lockedRank])
@@ -299,13 +304,13 @@ model Reservation {
 }
 
 model AdminParticipation {
-  id              String       @id @default(uuid()) @db.Uuid
-  courtSessionId  String       @db.Uuid
-  adminUserId     String       @db.Uuid
-  joinedAt        DateTime     @default(now()) @db.Timestamptz(6)
-  cancelledAt     DateTime?    @db.Timestamptz(6)
-  courtSession    CourtSession @relation(fields: [courtSessionId], references: [id], onDelete: Restrict)
-  adminUser       User         @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+  id             String       @id @default(uuid()) @db.Uuid
+  courtSessionId String       @db.Uuid
+  adminUserId    String       @db.Uuid
+  joinedAt       DateTime     @default(now()) @db.Timestamptz(6)
+  cancelledAt    DateTime?    @db.Timestamptz(6)
+  courtSession   CourtSession @relation(fields: [courtSessionId], references: [id], onDelete: Restrict)
+  adminUser      User         @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
 
   @@unique([courtSessionId, adminUserId])
   @@index([courtSessionId, cancelledAt])
@@ -324,44 +329,44 @@ model Wallet {
 }
 
 model WalletTransaction {
-  id                    String                @id @default(uuid()) @db.Uuid
-  walletId              String                @db.Uuid
-  amount                Int
-  balanceBefore         Int
-  balanceAfter          Int
-  type                  WalletTransactionType
-  relatedReservationId  String?               @db.Uuid
-  operatorAdminId       String?               @db.Uuid
-  reason                String?
-  idempotencyKey        String                @unique
-  createdAt             DateTime              @default(now()) @db.Timestamptz(6)
-  wallet                Wallet                @relation(fields: [walletId], references: [id], onDelete: Restrict)
-  relatedReservation    Reservation?          @relation("ReservationWalletTransactions", fields: [relatedReservationId], references: [id], onDelete: SetNull)
-  operatorAdmin         User?                 @relation("WalletOperator", fields: [operatorAdminId], references: [id], onDelete: SetNull)
+  id                   String                @id @default(uuid()) @db.Uuid
+  walletId             String                @db.Uuid
+  amount               Int
+  balanceBefore        Int
+  balanceAfter         Int
+  type                 WalletTransactionType
+  relatedReservationId String?               @db.Uuid
+  operatorAdminId      String?               @db.Uuid
+  reason               String?
+  idempotencyKey       String                @unique
+  createdAt            DateTime              @default(now()) @db.Timestamptz(6)
+  wallet               Wallet                @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  relatedReservation   Reservation?          @relation("ReservationWalletTransactions", fields: [relatedReservationId], references: [id], onDelete: SetNull)
+  operatorAdmin        User?                 @relation("WalletOperator", fields: [operatorAdminId], references: [id], onDelete: SetNull)
 
   @@index([walletId, createdAt])
   @@index([relatedReservationId])
 }
 
 model CashLedgerEntry {
-  id              String               @id @default(uuid()) @db.Uuid
+  id              String              @id @default(uuid()) @db.Uuid
   kind            CashLedgerKind
   direction       CashLedgerDirection
-  status          CashLedgerStatus     @default(ACTIVE)
+  status          CashLedgerStatus    @default(ACTIVE)
   amount          Int
-  userId          String?              @db.Uuid
+  userId          String?             @db.Uuid
   description     String?
-  occurredAt      DateTime             @default(now()) @db.Timestamptz(6)
-  operatorAdminId String               @db.Uuid
-  voidedAt        DateTime?            @db.Timestamptz(6)
-  voidedById       String?              @db.Uuid
-  voidReason       String?
-  replacementOfId  String?              @db.Uuid
-  idempotencyKey  String               @unique
-  createdAt       DateTime             @default(now()) @db.Timestamptz(6)
-  user            User?                @relation("CashLedgerMember", fields: [userId], references: [id], onDelete: SetNull)
-  operatorAdmin   User                 @relation("CashLedgerOperator", fields: [operatorAdminId], references: [id], onDelete: Restrict)
-  voidedBy        User?                @relation("CashLedgerVoidOperator", fields: [voidedById], references: [id], onDelete: SetNull)
+  occurredAt      DateTime            @default(now()) @db.Timestamptz(6)
+  operatorAdminId String              @db.Uuid
+  voidedAt        DateTime?           @db.Timestamptz(6)
+  voidedById      String?             @db.Uuid
+  voidReason      String?
+  replacementOfId String?             @db.Uuid
+  idempotencyKey  String              @unique
+  createdAt       DateTime            @default(now()) @db.Timestamptz(6)
+  user            User?               @relation("CashLedgerMember", fields: [userId], references: [id], onDelete: SetNull)
+  operatorAdmin   User                @relation("CashLedgerOperator", fields: [operatorAdminId], references: [id], onDelete: Restrict)
+  voidedBy        User?               @relation("CashLedgerVoidOperator", fields: [voidedById], references: [id], onDelete: SetNull)
 
   @@index([occurredAt])
   @@index([direction, occurredAt])
@@ -371,180 +376,182 @@ model CashLedgerEntry {
 }
 
 model Payment {
-  id               String                @id @default(uuid()) @db.Uuid
-  bookingGroupId   String?               @db.Uuid
-  userId           String                @db.Uuid
-  operatorAdminId  String                @db.Uuid
-  method           PaymentMethod
-  amount           Int
-  tokenAmount      Int                   @default(0)
-  cashAmount       Int                   @default(0)
-  idempotencyKey   String                @unique
-  createdAt        DateTime              @default(now()) @db.Timestamptz(6)
-  bookingGroup     BookingGroup?         @relation(fields: [bookingGroupId], references: [id], onDelete: SetNull)
-  user             User                  @relation("PaymentOwner", fields: [userId], references: [id], onDelete: Restrict)
-  operatorAdmin    User                  @relation("PaymentOperator", fields: [operatorAdminId], references: [id], onDelete: Restrict)
-  reservations     PaymentReservation[]
-  checkIns         CheckIn[]
+  id              String               @id @default(uuid()) @db.Uuid
+  bookingGroupId  String?              @db.Uuid
+  userId          String               @db.Uuid
+  operatorAdminId String               @db.Uuid
+  method          PaymentMethod
+  amount          Int
+  tokenAmount     Int                  @default(0)
+  cashAmount      Int                  @default(0)
+  idempotencyKey  String               @unique
+  createdAt       DateTime             @default(now()) @db.Timestamptz(6)
+  bookingGroup    BookingGroup?        @relation(fields: [bookingGroupId], references: [id], onDelete: SetNull)
+  user            User                 @relation("PaymentOwner", fields: [userId], references: [id], onDelete: Restrict)
+  operatorAdmin   User                 @relation("PaymentOperator", fields: [operatorAdminId], references: [id], onDelete: Restrict)
+  reservations    PaymentReservation[]
+  checkIns        CheckIn[]
 
   @@index([userId, createdAt])
   @@index([bookingGroupId])
 }
 
 model PaymentReservation {
-  paymentId       String      @db.Uuid
-  reservationId   String      @db.Uuid
-  payment         Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  reservation     Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  paymentId     String      @db.Uuid
+  reservationId String      @db.Uuid
+  payment       Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
 
   @@id([paymentId, reservationId])
   @@unique([reservationId])
 }
 
 model CheckIn {
-  id             String        @id @default(uuid()) @db.Uuid
-  reservationId  String        @unique @db.Uuid
-  bookingGroupId String        @db.Uuid
+  id              String       @id @default(uuid()) @db.Uuid
+  reservationId   String       @unique @db.Uuid
+  bookingGroupId  String       @db.Uuid
   operatorAdminId String       @db.Uuid
-  paymentId      String?       @db.Uuid
-  idempotencyKey String        @unique
-  checkedInAt    DateTime      @default(now()) @db.Timestamptz(6)
-  reservation    Reservation   @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  bookingGroup  BookingGroup  @relation(fields: [bookingGroupId], references: [id], onDelete: Restrict)
-  operatorAdmin User          @relation("CheckInOperator", fields: [operatorAdminId], references: [id], onDelete: Restrict)
-  payment       Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  paymentId       String?      @db.Uuid
+  idempotencyKey  String       @unique
+  checkedInAt     DateTime     @default(now()) @db.Timestamptz(6)
+  reservation     Reservation  @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  bookingGroup    BookingGroup @relation(fields: [bookingGroupId], references: [id], onDelete: Restrict)
+  operatorAdmin   User         @relation("CheckInOperator", fields: [operatorAdminId], references: [id], onDelete: Restrict)
+  payment         Payment?     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
 
   @@index([bookingGroupId, checkedInAt])
 }
 
 model Violation {
-  id             String          @id @default(uuid()) @db.Uuid
-  userId         String          @db.Uuid
-  reservationId  String          @unique @db.Uuid
-  type           ViolationType
-  occurredAt     DateTime        @db.Timestamptz(6)
-  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
-  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
-  reservation    Reservation     @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  reservationId String        @unique @db.Uuid
+  type          ViolationType
+  occurredAt    DateTime      @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(6)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reservation   Reservation   @relation(fields: [reservationId], references: [id], onDelete: Restrict)
 
   @@index([userId, type, occurredAt])
 }
 
 model Penalty {
-  id             String       @id @default(uuid()) @db.Uuid
-  userId         String       @db.Uuid
-  startAt        DateTime     @db.Timestamptz(6)
-  endAt          DateTime     @db.Timestamptz(6)
-  triggerType    ViolationType
-  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @db.Uuid
+  startAt     DateTime      @db.Timestamptz(6)
+  endAt       DateTime      @db.Timestamptz(6)
+  triggerType ViolationType
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, startAt, endAt])
 }
 
 model Competition {
-  id               String   @id @default(uuid()) @db.Uuid
-  title            String
-  category         String
-  description      String
-  startsAt         DateTime @db.Timestamptz(6)
-  location         String?
-  registrationUrl  String?
-  coverObjectPath  String?
-  publishedAt      DateTime? @db.Timestamptz(6)
-  archivedAt       DateTime? @db.Timestamptz(6)
-  createdAt        DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
-  attachments      CompetitionAttachment[]
+  id              String                  @id @default(uuid()) @db.Uuid
+  title           String
+  category        String
+  description     String
+  startsAt        DateTime                @db.Timestamptz(6)
+  location        String?
+  registrationUrl String?
+  coverObjectPath String?
+  publishedAt     DateTime?               @db.Timestamptz(6)
+  archivedAt      DateTime?               @db.Timestamptz(6)
+  createdAt       DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime                @updatedAt @db.Timestamptz(6)
+  attachments     CompetitionAttachment[]
 
   @@index([publishedAt, startsAt])
 }
 
 model CompetitionAttachment {
-  id             String      @id @default(uuid()) @db.Uuid
-  competitionId  String      @db.Uuid
-  objectPath     String
-  fileName       String
-  contentType    String
-  sizeBytes      Int
-  createdAt      DateTime    @default(now()) @db.Timestamptz(6)
-  competition    Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  id            String      @id @default(uuid()) @db.Uuid
+  competitionId String      @db.Uuid
+  objectPath    String
+  fileName      String
+  contentType   String
+  sizeBytes     Int
+  createdAt     DateTime    @default(now()) @db.Timestamptz(6)
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
 
   @@index([competitionId, createdAt])
 }
 
 model Notification {
-  id               String                 @id @default(uuid()) @db.Uuid
-  audience         NotificationAudience
-  title            String
-  body             String
-  important        Boolean                @default(false)
-  createdById      String?                @db.Uuid
-  createdAt        DateTime               @default(now()) @db.Timestamptz(6)
-  createdBy        User?                  @relation("NotificationCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  recipients       NotificationRecipient[]
-  deliveries       NotificationDelivery[]
+  id          String                  @id @default(uuid()) @db.Uuid
+  audience    NotificationAudience
+  title       String
+  body        String
+  important   Boolean                 @default(false)
+  createdById String?                 @db.Uuid
+  createdAt   DateTime                @default(now()) @db.Timestamptz(6)
+  createdBy   User?                   @relation("NotificationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  recipients  NotificationRecipient[]
+  deliveries  NotificationDelivery[]
 
   @@index([createdAt, important])
 }
 
 model NotificationRecipient {
-  notificationId  String       @db.Uuid
-  userId          String       @db.Uuid
-  readAt          DateTime?    @db.Timestamptz(6)
-  notification    Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
-  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notificationId String       @db.Uuid
+  userId         String       @db.Uuid
+  readAt         DateTime?    @db.Timestamptz(6)
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([notificationId, userId])
   @@index([userId, readAt])
 }
 
 model NotificationDelivery {
-  id              String                      @id @default(uuid()) @db.Uuid
-  notificationId  String                      @db.Uuid
-  userId          String                      @db.Uuid
-  kind            NotificationDeliveryKind
-  status          NotificationDeliveryStatus  @default(PENDING)
-  providerId      String?
-  attempts        Int                         @default(0)
-  availableAt     DateTime                    @default(now()) @db.Timestamptz(6)
-  lastError       String?
-  sentAt          DateTime?                   @db.Timestamptz(6)
-  createdAt       DateTime                    @default(now()) @db.Timestamptz(6)
-  notification    Notification                @relation(fields: [notificationId], references: [id], onDelete: Cascade)
-  user            User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String                     @id @default(uuid()) @db.Uuid
+  notificationId String                     @db.Uuid
+  userId         String                     @db.Uuid
+  premiumCodeId  String?                    @unique @db.Uuid
+  kind           NotificationDeliveryKind
+  status         NotificationDeliveryStatus @default(PENDING)
+  providerId     String?
+  attempts       Int                        @default(0)
+  availableAt    DateTime                   @default(now()) @db.Timestamptz(6)
+  lastError      String?
+  sentAt         DateTime?                  @db.Timestamptz(6)
+  createdAt      DateTime                   @default(now()) @db.Timestamptz(6)
+  notification   Notification               @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  premiumCode    PremiumCode?               @relation(fields: [premiumCodeId], references: [id], onDelete: Cascade)
 
   @@unique([notificationId, userId, kind])
   @@index([status, createdAt])
 }
 
 model OutboxJob {
-  id              String          @id @default(uuid()) @db.Uuid
-  type            OutboxJobType
-  status          OutboxJobStatus @default(PENDING)
-  idempotencyKey  String          @unique
-  payload         Json
-  attempts        Int             @default(0)
-  availableAt     DateTime        @default(now()) @db.Timestamptz(6)
-  lockedAt        DateTime?       @db.Timestamptz(6)
-  completedAt     DateTime?       @db.Timestamptz(6)
-  lastError       String?
-  createdAt       DateTime        @default(now()) @db.Timestamptz(6)
+  id             String          @id @default(uuid()) @db.Uuid
+  type           OutboxJobType
+  status         OutboxJobStatus @default(PENDING)
+  idempotencyKey String          @unique
+  payload        Json
+  attempts       Int             @default(0)
+  availableAt    DateTime        @default(now()) @db.Timestamptz(6)
+  lockedAt       DateTime?       @db.Timestamptz(6)
+  completedAt    DateTime?       @db.Timestamptz(6)
+  lastError      String?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
 
   @@index([status, availableAt])
 }
 
 model AuditLog {
-  id           String    @id @default(uuid()) @db.Uuid
-  actorAdminId String?   @db.Uuid
+  id           String   @id @default(uuid()) @db.Uuid
+  actorAdminId String?  @db.Uuid
   action       String
   entityType   String
   entityId     String
   before       Json?
   after        Json?
   requestId    String?
-  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
-  actorAdmin   User?     @relation("AuditActor", fields: [actorAdminId], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  actorAdmin   User?    @relation("AuditActor", fields: [actorAdminId], references: [id], onDelete: SetNull)
 
   @@index([entityType, entityId, createdAt])
   @@index([actorAdminId, createdAt])

@@ -17,13 +17,20 @@ import type {
 } from "../application/admin-service.js";
 import { effectiveMembership } from "../../membership/domain/graduation.js";
 import { isAdminRole, isSuperAdminRole } from "../../auth/domain/roles.js";
+import { getAcademicProfile } from "../../auth/domain/portal-identity.js";
 import { COURT_SESSION_PRICING } from "../../reservations/domain/pricing.js";
 
 type UserSummaryRecord = {
   id: string;
   role: AdminRole;
   displayName: string | null;
-  portalIdentity: { chineseName: string | null; studentId: string | null; email: string | null } | null;
+  portalIdentity: {
+    chineseName: string | null;
+    studentId: string | null;
+    academyRecords?: unknown;
+    facultyRecords?: unknown;
+    email: string | null;
+  } | null;
   membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt: Date | null } | null;
 };
 
@@ -32,6 +39,10 @@ function userName(user: { displayName: string | null; portalIdentity: { chineseN
 }
 
 function toAdminUserView(user: UserSummaryRecord, now: Date): AdminUserView {
+  const academicProfile = getAcademicProfile({
+    academyRecords: user.portalIdentity?.academyRecords,
+    facultyRecords: user.portalIdentity?.facultyRecords,
+  });
   return {
     id: user.id,
     role: user.role,
@@ -44,6 +55,8 @@ function toAdminUserView(user: UserSummaryRecord, now: Date): AdminUserView {
     displayName: user.displayName,
     chineseName: user.portalIdentity?.chineseName ?? null,
     studentId: user.portalIdentity?.studentId ?? null,
+    department: academicProfile.department,
+    grade: academicProfile.grade,
     email: user.portalIdentity?.email ?? null,
   };
 }
@@ -162,10 +175,8 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
     });
   }
 
-  async getDashboard(): Promise<AdminDashboardView> {
+  async getDashboard(input: { viewerAdminId?: string } = {}): Promise<AdminDashboardView> {
     const now = new Date();
-    const firstOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const firstOfNextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const [totalUsers, admins, premium, openSessions, upcomingSessions, confirmed, waitlisted, activePenalties, pendingOutboxJobs] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.count({ where: { role: { in: ["ADMIN", "SUPER_ADMIN"] } } }),
@@ -184,6 +195,17 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
     const recentSessionRows = typeof courtSessionClient?.findMany === "function"
       ? await courtSessionClient.findMany({ where: { status: "OPEN", startsAt: { gte: now } }, orderBy: { startsAt: "asc" }, take: 5 })
       : [];
+    const participationRows = input.viewerAdminId && recentSessionRows.length > 0
+      ? await this.prisma.adminParticipation.findMany({
+          where: {
+            adminUserId: input.viewerAdminId,
+            courtSessionId: { in: recentSessionRows.map((session) => session.id) },
+            cancelledAt: null,
+          },
+          select: { courtSessionId: true },
+        })
+      : [];
+    const participatingSessionIds = new Set(participationRows.map((participation) => participation.courtSessionId));
     const recentSessions = recentSessionRows.map((session) => ({
       id: session.id,
       startsAt: session.startsAt,
@@ -192,12 +214,13 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       capacity: session.capacity,
       pricing: COURT_SESSION_PRICING,
       status: session.status,
+      adminParticipation: participatingSessionIds.has(session.id),
     }));
     const recentCompetitions = typeof competitionClient?.findMany === "function"
       ? await competitionClient.findMany({ where: { publishedAt: { not: null }, archivedAt: null, startsAt: { gte: now } }, orderBy: { startsAt: "asc" }, take: 5 })
       : [];
     const accountingRows = typeof cashLedgerClient?.findMany === "function"
-      ? await cashLedgerClient.findMany({ where: { status: "ACTIVE", occurredAt: { gte: firstOfMonth, lt: firstOfNextMonth } }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }] })
+      ? await cashLedgerClient.findMany({ where: { status: "ACTIVE", occurredAt: { gte: new Date(0), lte: now } }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }] })
       : [];
     const accountingEntries = accountingRows.map((entry) => ({
       id: entry.id,
@@ -444,7 +467,13 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       id: user.id,
       role: user.role,
       displayName: user.displayName,
-      portalIdentity: user.portalIdentity ? { chineseName: user.portalIdentity.chineseName, studentId: user.portalIdentity.studentId, email: user.portalIdentity.email } : null,
+      portalIdentity: user.portalIdentity ? {
+        chineseName: user.portalIdentity.chineseName,
+        studentId: user.portalIdentity.studentId,
+        academyRecords: user.portalIdentity.academyRecords,
+        facultyRecords: user.portalIdentity.facultyRecords,
+        email: user.portalIdentity.email,
+      } : null,
       membership: user.membership ? { tier: user.membership.tier, premiumExpiresAt: user.membership.premiumExpiresAt, expectedGraduationAt: user.membership.expectedGraduationAt } : null,
     };
     return {

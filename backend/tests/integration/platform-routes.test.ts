@@ -31,7 +31,7 @@ const member = {
   id: "user-1",
   role: "MEMBER" as const,
   membership: { tier: "NORMAL" as const, expiresAt: null },
-  portal: { identifier: "ray", chineseName: "陳宇睿", studentId: null, academyRecords: null, facultyRecords: null, email: null },
+  portal: { identifier: "ray", chineseName: "陳宇睿", studentId: null, academyRecords: null, facultyRecords: null, department: null, grade: null, email: null },
 };
 
 function auth(role: "MEMBER" | "ADMIN" | "SUPER_ADMIN" = "MEMBER"): AuthApplication {
@@ -116,6 +116,8 @@ function adminApp(): AdminApplication {
       displayName: null,
       chineseName: "陳宇睿",
       studentId: null,
+      department: null,
+      grade: null,
       email: null,
     }],
     changeRole: async () => undefined,
@@ -133,8 +135,10 @@ function adminApp(): AdminApplication {
 }
 
 function storageApp(): StorageApplication {
-  const upload = async () => ({ objectPath: "users/user-1/avatar/object-profile.png", uploadUrl: "https://storage.example/upload", expiresAt: new Date("2026-09-15T00:10:00.000Z") });
-  return { createAvatarUpload: upload, createCompetitionUpload: upload };
+  const upload = async () => ({ objectPath: "competitions/competition-1/object-profile.png", uploadUrl: "https://storage.example/upload", expiresAt: new Date("2026-09-15T00:10:00.000Z") });
+  return {
+    createCompetitionUpload: upload,
+  };
 }
 
 const csrfHeaders = { cookie: "ncu_mis_session=session; ncu_mis_csrf=csrf", origin: config.FRONTEND_URL, "x-csrf-token": "csrf" };
@@ -162,6 +166,28 @@ describe("wallet and notification API", () => {
     expect(response.json().balance).toBe(200);
   });
 
+  it("supports an atomic admin wallet top-up for multiple members", async () => {
+    let received: { userIds: string[]; amount: number; operatorAdminId: string; idempotencyKey: string } | undefined;
+    const batchWallet = {
+      ...walletApp(),
+      topUpMany: async (input: { userIds: string[]; amount: number; operatorAdminId: string; idempotencyKey: string }) => {
+        received = input;
+        return input.userIds.map((userId) => ({ userId, wallet }));
+      },
+    };
+    app = await buildApp({ config, auth: auth("ADMIN"), wallet: batchWallet });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/wallets/topup",
+      headers: { ...csrfHeaders, "idempotency-key": "batch-topup-1" },
+      payload: { userIds: ["user-1", "user-2"], amount: 100, reason: "社團現金加值" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(received).toEqual({ userIds: ["user-1", "user-2"], amount: 100, operatorAdminId: "user-1", idempotencyKey: "batch-topup-1", reason: "社團現金加值" });
+    expect(response.json()).toHaveLength(2);
+    expect(response.json()[0]).toMatchObject({ userId: "user-1", wallet: { balance: 100 } });
+  });
+
   it("lists in-app notifications and allows marking one read", async () => {
     app = await buildApp({ config, auth: auth(), notifications: notificationApp() });
     const list = await app.inject({ method: "GET", url: "/api/v1/notifications", headers: { cookie: "ncu_mis_session=session" } });
@@ -169,6 +195,28 @@ describe("wallet and notification API", () => {
     expect(list.json()[0].important).toBe(true);
     const read = await app.inject({ method: "POST", url: "/api/v1/notifications/n-1/read", headers: csrfHeaders });
     expect(read.statusCode).toBe(204);
+  });
+
+  it("publishes one notification to multiple explicitly selected members", async () => {
+    let received: Parameters<NotificationApplication["publish"]>[0] | undefined;
+    const notifications = {
+      ...notificationApp(),
+      publish: async (input: Parameters<NotificationApplication["publish"]>[0]) => {
+        received = input;
+        return { id: "n-targeted", recipientCount: 2 };
+      },
+    };
+    app = await buildApp({ config, auth: auth("ADMIN"), notifications });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/notifications",
+      headers: csrfHeaders,
+      payload: { audience: "INDIVIDUAL", individualUserIds: ["user-1", "user-2"], title: "提醒", body: "請查看公告", important: true },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(received?.individualUserIds).toEqual(["user-1", "user-2"]);
+    expect(response.json()).toEqual({ id: "n-targeted", recipientCount: 2 });
   });
 
   it("supports marking all notifications read and deleting only the current user's copies", async () => {
@@ -243,6 +291,24 @@ describe("wallet and notification API", () => {
     const response = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard", headers: { cookie: "ncu_mis_session=session" } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ users: { total: 4 }, reservations: { waitlisted: 1 } });
+  });
+
+  it("passes the current admin identity so dashboard sessions can show participation state", async () => {
+    let received: { viewerAdminId?: string } | undefined;
+    const baseAdmin = adminApp();
+    const dashboardAdmin: AdminApplication = {
+      ...baseAdmin,
+      getDashboard: async (input) => {
+        received = input;
+        return baseAdmin.getDashboard(input);
+      },
+    };
+    app = await buildApp({ config, auth: auth("ADMIN"), admin: dashboardAdmin });
+
+    const response = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard", headers: { cookie: "ncu_mis_session=session" } });
+
+    expect(response.statusCode).toBe(200);
+    expect(received).toEqual({ viewerAdminId: "user-1" });
   });
 
   it("serializes dashboard accounting and date-based admin previews", async () => {
@@ -364,15 +430,14 @@ describe("wallet and notification API", () => {
     expect(accepted.json()).toEqual({ scanned: 2, sent: 1, failed: 1 });
   });
 
-  it("returns a short-lived signed avatar upload URL without accepting an object path", async () => {
+  it("does not expose the removed avatar endpoints", async () => {
     app = await buildApp({ config, auth: auth(), storage: storageApp() });
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/v1/me/avatar/upload-url",
-      headers: csrfHeaders,
-      payload: { fileName: "profile.png", contentType: "image/png", sizeBytes: 1024 },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ objectPath: "users/user-1/avatar/object-profile.png", uploadUrl: "https://storage.example/upload" });
+    const paths = await Promise.all([
+      app.inject({ method: "GET", url: "/api/v1/me/avatar", headers: { cookie: "ncu_mis_session=session" } }),
+      app.inject({ method: "POST", url: "/api/v1/me/avatar/upload-url", headers: csrfHeaders, payload: { fileName: "profile.png", contentType: "image/png", sizeBytes: 1024 } }),
+      app.inject({ method: "POST", url: "/api/v1/me/avatar", headers: csrfHeaders, payload: { objectPath: "users/user-1/avatar/object-profile.png" } }),
+    ]);
+
+    expect(paths.map((response) => response.statusCode)).toEqual([404, 404, 404]);
   });
 });

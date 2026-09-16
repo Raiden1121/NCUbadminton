@@ -5,8 +5,12 @@ describe("OpenAPI contract", () => {
   it("describes member and admin resource paths", () => {
     expect(openApiDocument.paths["/api/v1/admin/court-sessions"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/wallets/{userId}/topup"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/wallets/topup"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/premium-codes"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/premium-codes/{codeId}"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/users"]).toBeDefined();
-    expect(openApiDocument.paths["/api/v1/me/avatar/upload-url"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/me/avatar/upload-url"]).toBeUndefined();
+    expect(openApiDocument.paths["/api/v1/me/avatar"]).toBeUndefined();
     expect(openApiDocument.paths["/api/v1/admin/accounting/summary"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/accounting/entries"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/premium-codes/batch"]).toBeDefined();
@@ -30,8 +34,13 @@ describe("OpenAPI contract", () => {
     expect(schemas.Wallet.properties.transactions).toBeDefined();
     expect(schemas.AdminUser.required).toEqual(expect.arrayContaining(["id", "role", "membershipTier", "chineseName"]));
     expect(schemas.Me.properties.role.enum).toContain("SUPER_ADMIN");
+    expect(schemas.PortalProfile.required).toEqual(expect.arrayContaining(["department", "grade"]));
+    expect(schemas.Me.properties.avatarUrl).toBeUndefined();
     expect(schemas.PremiumCodeCreate.required).toEqual(["grant"]);
     expect(schemas.PremiumCode.properties.grant.enum).toEqual(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]);
+    expect(schemas.PremiumCodeRecord.properties.status.enum).toEqual(["UNUSED", "REDEEMED", "REVOKED"]);
+    expect(schemas.NotificationPublish.properties.individualUserIds.maxItems).toBe(100);
+    expect(schemas.WalletBatchTopUp.properties.userIds.uniqueItems).toBe(true);
     expect(schemas.AdminDashboard.required).toEqual(expect.arrayContaining(["accounting", "recentSessions", "recentCompetitions"]));
     expect(schemas.CashSummary.properties.entries).toBeDefined();
     expect(schemas.CashLedgerEntry.required).toEqual(expect.arrayContaining(["status", "voidedAt", "voidedById", "voidReason", "replacementOfId"]));

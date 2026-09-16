@@ -83,7 +83,7 @@ const emailConfig = config.GMAIL_SMTP_USER && config.GMAIL_SMTP_APP_PASSWORD && 
   : undefined;
 const emailJob = emailConfig
   ? () => runEmailDeliveryBatch({
-      store: new PrismaEmailDeliveryStore(prisma),
+      store: new PrismaEmailDeliveryStore(prisma, config.PREMIUM_CODE_PEPPER),
       send: createGmailSmtpSender(emailConfig),
     })
   : undefined;

@@ -20,6 +20,6 @@
 - 設定 Cloud SQL private networking / connector、backup retention、maintenance window 與 migration deploy job。
 - 將 Gmail SMTP secret 移入 Secret Manager，設定 Cloud Tasks queue target / retry / dead-letter policy。
 - 將 outbox dispatcher 接到 Cloud Tasks；目前 email worker 已有 claim、lease、retry 與 internal endpoint，但尚未自動 enqueue Cloud Tasks。
-- 補上 multi-session BookingGroup 操作、QR 顯示／重新取得策略，以及 signed upload 完成後的 avatar／competition attachment metadata finalize。
+- 補上 multi-session BookingGroup 操作、QR 顯示／重新取得策略，以及 competition attachment metadata finalize。
 - 加入 Playwright critical E2E（real local Portal client）與 authenticated deployment smoke。
 - 由 `workflow_dispatch` 執行 deploy，確認 Cloud Run health、Firebase rewrite、OAuth callback、session cookie、Scheduler 與 alert policy。

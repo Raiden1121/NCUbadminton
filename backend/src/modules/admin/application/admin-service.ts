@@ -4,6 +4,9 @@ import type { CourtSessionPricing } from "../../reservations/domain/pricing.js";
 import type { ReservationStatus } from "../../reservations/application/reservation-service.js";
 
 export type AdminRole = UserRole;
+export interface AdminDashboardInput {
+  viewerAdminId?: string;
+}
 
 export interface AdminDashboardView {
   users: { total: number; admins: number; premium: number };
@@ -39,6 +42,7 @@ export interface AdminDashboardView {
     capacity: number;
     pricing: CourtSessionPricing;
     status: "OPEN" | "CANCELLED";
+    adminParticipation?: boolean;
   }>;
   recentCompetitions: Array<{
     id: string;
@@ -61,6 +65,8 @@ export interface AdminUserView {
   displayName: string | null;
   chineseName: string | null;
   studentId: string | null;
+  department: string | null;
+  grade: string | null;
   email: string | null;
 }
 
@@ -189,7 +195,7 @@ export interface AdminUserActivityView {
 
 export interface AdminStore {
   changeRole(input: { actorAdminId: string; targetUserId: string; role: AdminRole }): Promise<void>;
-  getDashboard(): Promise<AdminDashboardView>;
+  getDashboard(input?: AdminDashboardInput): Promise<AdminDashboardView>;
   listUsers(input?: { search?: string }): Promise<AdminUserView[]>;
   getDashboardDetails?(input: { section: AdminDashboardDetailSection }): Promise<AdminDashboardDetailsView>;
   getSessionDetails?(sessionId: string): Promise<AdminSessionDetailsView>;
@@ -199,7 +205,7 @@ export interface AdminStore {
 
 export interface AdminApplication {
   changeRole(input: { actorAdminId: string; targetUserId: string; role: AdminRole }): Promise<void>;
-  getDashboard(): Promise<AdminDashboardView>;
+  getDashboard(input?: AdminDashboardInput): Promise<AdminDashboardView>;
   listUsers(input?: { search?: string }): Promise<AdminUserView[]>;
   getDashboardDetails?(input: { section: AdminDashboardDetailSection }): Promise<AdminDashboardDetailsView>;
   getSessionDetails?(sessionId: string): Promise<AdminSessionDetailsView>;
@@ -212,7 +218,7 @@ export function createAdminApplication(input: { store: AdminStore }): AdminAppli
     async changeRole(value) {
       return input.store.changeRole(value);
     },
-    getDashboard: () => input.store.getDashboard(),
+    getDashboard: (value) => input.store.getDashboard(value),
     listUsers: (value) => input.store.listUsers(value),
     ...(input.store.getDashboardDetails ? { getDashboardDetails: (value: { section: AdminDashboardDetailSection }) => input.store.getDashboardDetails!(value) } : {}),
     ...(input.store.getSessionDetails ? { getSessionDetails: (value: string) => input.store.getSessionDetails!(value) } : {}),

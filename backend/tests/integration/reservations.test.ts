@@ -36,6 +36,8 @@ const user = {
     studentId: null,
     academyRecords: null,
     facultyRecords: null,
+    department: null,
+    grade: null,
     email: null,
   },
 };
@@ -84,6 +86,7 @@ function createReservations(): ReservationApplication {
     listSessions: async () => [session],
     listMyReservations: async () => [reservation],
     createSession: async () => session,
+    createSessions: async () => [session],
     reserve: async () => reservation,
     cancel: async () => ({ ...reservation, status: "CANCELLED", cancelledAt: new Date("2026-09-15T00:00:00.000Z") }),
     joinAdminParticipation: async () => undefined,
@@ -117,16 +120,19 @@ describe("reservation API", () => {
     expect(response.json()[0]).toMatchObject({ id: session.id, capacity: 8, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } });
   });
 
-  it("creates a session from courts and whole-hour times without client fee or capacity fields", async () => {
+  it("creates consecutive one-hour sessions from a multi-hour range without client fee or capacity fields", async () => {
     let received: unknown;
     app = await buildApp({
       config,
       auth: createAdminAuth(),
       reservations: {
         ...createReservations(),
-        createSession: async (input) => {
+        createSessions: async (input) => {
           received = input;
-          return { ...session, capacity: input.courtCount * 8 };
+          return [
+            { ...session, startsAt: input.startsAt, endsAt: new Date("2026-09-20T11:00:00.000Z"), capacity: input.courtCount * 8 },
+            { ...session, id: "session-2", startsAt: new Date("2026-09-20T11:00:00.000Z"), endsAt: input.endsAt, capacity: input.courtCount * 8 },
+          ];
         },
       },
     });
@@ -143,7 +149,10 @@ describe("reservation API", () => {
     });
 
     expect(response.statusCode).toBe(201);
-    expect(response.json()).toMatchObject({ capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } });
+    expect(response.json()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T11:00:00.000Z", capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } }),
+      expect.objectContaining({ startsAt: "2026-09-20T11:00:00.000Z", endsAt: "2026-09-20T12:00:00.000Z", capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } }),
+    ]));
     expect(received).toEqual({
       startsAt: new Date("2026-09-20T10:00:00.000Z"),
       endsAt: new Date("2026-09-20T12:00:00.000Z"),
@@ -157,7 +166,7 @@ describe("reservation API", () => {
     app = await buildApp({
       config,
       auth: createAdminAuth(),
-      reservations: { ...createReservations(), createSession: async (input) => { createCalled = true; return { ...session, ...input }; } },
+      reservations: { ...createReservations(), createSessions: async (input) => { createCalled = true; return [{ ...session, ...input }]; } },
     });
 
     const response = await app.inject({

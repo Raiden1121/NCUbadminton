@@ -11,6 +11,7 @@ export const courtSessionSchema = z.object({
     premiumHourlyFee: z.number().int().nonnegative(),
   }),
   status: z.enum(["OPEN", "CANCELLED"]),
+  adminParticipation: z.boolean().optional(),
 });
 
 export const reservationSchema = z.object({
@@ -68,15 +69,46 @@ export const checkInResponseSchema = z.object({
   nextBalance: z.number().int().nonnegative(),
 });
 
+export const signedUploadSchema = z.object({
+  objectPath: z.string().min(1),
+  uploadUrl: z.string().url(),
+  expiresAt: z.string().datetime({ offset: true }),
+});
+
 export const membershipCodeGrantSchema = z.enum(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]);
+export const membershipCodeEmailStatusSchema = z.enum(["NOT_REQUESTED", "PENDING", "PROCESSING", "SENT", "FAILED", "SKIPPED_NO_EMAIL"]);
+export const membershipCodeRecipientSchema = z.object({
+  userId: z.string(),
+  name: z.string(),
+  email: z.string().email().nullable(),
+});
 export const membershipCodeResponseSchema = z.object({
   id: z.string(),
   code: z.string().min(1),
   codePrefix: z.string().min(1),
   grant: membershipCodeGrantSchema,
   expiresAt: z.string().datetime({ offset: true }),
+  recipient: membershipCodeRecipientSchema.nullable(),
+  emailStatus: membershipCodeEmailStatusSchema,
 });
 export const membershipCodeResponsesSchema = z.array(membershipCodeResponseSchema);
+export const membershipCodeRecordSchema = z.object({
+  id: z.string(),
+  code: z.string().nullable(),
+  codePrefix: z.string().min(1),
+  grant: membershipCodeGrantSchema,
+  status: z.enum(["UNUSED", "REDEEMED", "REVOKED"]),
+  expiresAt: z.string().datetime({ offset: true }).nullable(),
+  createdAt: z.string().datetime({ offset: true }),
+  redeemedAt: z.string().datetime({ offset: true }).nullable(),
+  revokedAt: z.string().datetime({ offset: true }).nullable(),
+  recipient: membershipCodeRecipientSchema.nullable(),
+  emailStatus: membershipCodeEmailStatusSchema,
+});
+export const membershipCodeRecordsSchema = z.array(membershipCodeRecordSchema);
+
+export const adminWalletTopUpResultSchema = z.object({ userId: z.string(), wallet: walletResponseSchema });
+export const adminWalletTopUpResultsSchema = z.array(adminWalletTopUpResultSchema);
 
 export const cashLedgerEntrySchema = z.object({
   id: z.string(),
@@ -124,6 +156,8 @@ export const adminUserSchema = z.object({
   displayName: z.string().nullable(),
   chineseName: z.string().nullable(),
   studentId: z.string().nullable(),
+  department: z.string().nullable(),
+  grade: z.string().nullable(),
   email: z.string().email().nullable(),
 });
 
@@ -253,9 +287,16 @@ export type WalletResponse = z.infer<typeof walletResponseSchema>;
 export type Notification = z.infer<typeof notificationSchema>;
 export type Competition = z.infer<typeof competitionSchema>;
 export type CheckInResponse = z.infer<typeof checkInResponseSchema>;
+export type SignedUpload = z.infer<typeof signedUploadSchema>;
 export type MembershipCodeGrant = z.infer<typeof membershipCodeGrantSchema>;
+export type MembershipCodeEmailStatus = z.infer<typeof membershipCodeEmailStatusSchema>;
+export type MembershipCodeRecipient = z.infer<typeof membershipCodeRecipientSchema>;
 export type MembershipCodeResponse = z.infer<typeof membershipCodeResponseSchema>;
 export type MembershipCodeResponses = z.infer<typeof membershipCodeResponsesSchema>;
+export type MembershipCodeRecord = z.infer<typeof membershipCodeRecordSchema>;
+export type MembershipCodeRecords = z.infer<typeof membershipCodeRecordsSchema>;
+export type AdminWalletTopUpResult = z.infer<typeof adminWalletTopUpResultSchema>;
+export type AdminWalletTopUpResults = z.infer<typeof adminWalletTopUpResultsSchema>;
 export type CashLedgerEntry = z.infer<typeof cashLedgerEntrySchema>;
 export type CashSummary = z.infer<typeof cashSummarySchema>;
 export type AdminDashboard = z.infer<typeof adminDashboardSchema>;

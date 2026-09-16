@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 
+export type MembershipCodeEmailQueueStatus = "PENDING" | "SKIPPED_NO_EMAIL";
+
 export async function createImportantNotificationInTransaction(
   tx: Prisma.TransactionClient,
   input: { userId: string; title: string; body: string },
@@ -38,4 +40,50 @@ export async function createImportantNotificationInTransaction(
       },
     });
   }
+}
+
+export async function queueMembershipCodeEmailInTransaction(
+  tx: Prisma.TransactionClient,
+  input: { premiumCodeId: string; userId: string; createdById: string },
+): Promise<MembershipCodeEmailQueueStatus> {
+  const user = await tx.user.findUnique({
+    where: { id: input.userId },
+    select: { portalIdentity: { select: { email: true } } },
+  });
+  if (!user) return "SKIPPED_NO_EMAIL";
+
+  const hasEmail = Boolean(user.portalIdentity?.email);
+  const notification = await tx.notification.create({
+    data: {
+      audience: "INDIVIDUAL",
+      title: "高級會員入會碼",
+      body: hasEmail
+        ? "你的高級會員入會碼已排入 Email 寄送，請於 7 天內完成兌換。"
+        : "已建立你的高級會員入會碼，但 Portal 尚未提供 Email，請聯絡管理員取得代碼。",
+      important: true,
+      createdById: input.createdById,
+    },
+  });
+  await tx.notificationRecipient.create({
+    data: { notificationId: notification.id, userId: input.userId },
+  });
+  await tx.notificationDelivery.create({
+    data: {
+      notificationId: notification.id,
+      userId: input.userId,
+      premiumCodeId: input.premiumCodeId,
+      kind: "EMAIL",
+      status: hasEmail ? "PENDING" : "SKIPPED_NO_EMAIL",
+    },
+  });
+  if (hasEmail) {
+    await tx.outboxJob.create({
+      data: {
+        type: "NOTIFICATION_EMAIL",
+        idempotencyKey: `membership-code-email:${input.premiumCodeId}`,
+        payload: { notificationId: notification.id, premiumCodeId: input.premiumCodeId },
+      },
+    });
+  }
+  return hasEmail ? "PENDING" : "SKIPPED_NO_EMAIL";
 }

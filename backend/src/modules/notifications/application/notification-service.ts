@@ -19,6 +19,7 @@ export interface NotificationStore {
   publish(input: {
     audience: NotificationAudience;
     individualUserId?: string;
+    individualUserIds?: string[];
     courtSessionId?: string;
     title: string;
     body: string;
@@ -47,8 +48,12 @@ export function createNotificationApplication(input: { store: NotificationStore 
       if (!value.title.trim() || !value.body.trim()) {
         throw new AppError({ statusCode: 400, code: "NOTIFICATION_CONTENT_INVALID", message: "通知標題與內容不可為空白。" });
       }
-      if (value.audience === "INDIVIDUAL" && !value.individualUserId) {
+      const individualUserIds = value.individualUserIds ?? (value.individualUserId ? [value.individualUserId] : []);
+      if (value.audience === "INDIVIDUAL" && individualUserIds.length === 0) {
         throw new AppError({ statusCode: 400, code: "NOTIFICATION_TARGET_REQUIRED", message: "個人通知需要指定收件會員。" });
+      }
+      if (individualUserIds.length > 100 || new Set(individualUserIds).size !== individualUserIds.length) {
+        throw new AppError({ statusCode: 400, code: "NOTIFICATION_TARGETS_INVALID", message: "通知收件會員不可重複，且一次最多 100 位。" });
       }
       if (value.audience === "SESSION_RESERVERS" && !value.courtSessionId) {
         throw new AppError({ statusCode: 400, code: "NOTIFICATION_SESSION_REQUIRED", message: "場次通知需要指定場次。" });

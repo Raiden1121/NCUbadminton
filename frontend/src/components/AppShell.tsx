@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import type { MeResponse } from "@ncu-mis-badminton/api-contract";
-import { Bell, CalendarDays, CircleUserRound, LayoutDashboard, QrCode, Settings2, Trophy, WalletCards, Home, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, LayoutDashboard, QrCode, Settings2, Trophy, WalletCards, Home, UserRound, type LucideIcon } from "lucide-react";
 import { getNotifications } from "../lib/api-client.js";
 import { getMobileNavigation } from "../lib/navigation.js";
 import { isAdminRole } from "../lib/roles.js";
@@ -31,15 +31,14 @@ function NavigationIcon({ icon }: { icon: string }) {
     dashboard: LayoutDashboard,
     settings: Settings2,
     qr: QrCode,
-    user: CircleUserRound,
+    user: UserRound,
   };
-  const Icon = icons[icon] ?? CircleUserRound;
+  const Icon = icons[icon] ?? UserRound;
   return <Icon className="nav-svg" aria-hidden="true" size={21} strokeWidth={1.8} />;
 }
 
 export function AppShell({ me, children }: AppShellProps) {
   const displayName = me.portal.chineseName || "會員";
-  const initials = me.portal.chineseName?.slice(0, 1);
   const visibleNavigation = navigation.filter((item) => !item.adminOnly || isAdminRole(me.role));
   const mobileNavigation = getMobileNavigation(me.role);
   const notificationsQuery = useQuery({
@@ -70,9 +69,6 @@ export function AppShell({ me, children }: AppShellProps) {
             {unreadCount > 0 && <span className="notification-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>}
           </NavLink>
           <span className="signed-in-name">{displayName}</span>
-          <button className="avatar-button" type="button" title="目前登入會員" aria-label={`${displayName} 的帳號`}>
-            {initials ?? <CircleUserRound aria-hidden="true" size={19} strokeWidth={1.8} />}
-          </button>
         </div>
       </header>
 

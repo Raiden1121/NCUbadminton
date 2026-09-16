@@ -28,12 +28,16 @@ import {
   type NotificationPublishResult,
   membershipCodeResponseSchema,
   membershipCodeResponsesSchema,
+  membershipCodeRecordsSchema,
+  adminWalletTopUpResultsSchema,
   membershipSummarySchema,
   cashLedgerEntrySchema,
   cashSummarySchema,
   checkInResponseSchema,
   type MembershipCodeResponse,
   type MembershipCodeResponses,
+  type MembershipCodeRecords,
+  type AdminWalletTopUpResults,
   type MembershipCodeGrant,
   type CashLedgerEntry,
   type CashSummary,
@@ -294,12 +298,20 @@ export async function createAdminMembershipCode(input: { grant: MembershipCodeGr
   });
 }
 
-export async function createAdminMembershipCodes(input: { grant: MembershipCodeGrant; count: number }, baseUrl = configuredBaseUrl()): Promise<MembershipCodeResponses> {
+export async function createAdminMembershipCodes(input: { grant: MembershipCodeGrant; count: number; recipientUserIds?: string[] }, baseUrl = configuredBaseUrl()): Promise<MembershipCodeResponses> {
   return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/premium-codes/batch`, membershipCodeResponsesSchema, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+export async function listAdminMembershipCodes(baseUrl = configuredBaseUrl()): Promise<MembershipCodeRecords> {
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/premium-codes`, membershipCodeRecordsSchema);
+}
+
+export async function deleteAdminMembershipCode(codeId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/premium-codes/${encodeURIComponent(codeId)}`, { method: "DELETE" });
 }
 
 export interface AdminCourtSessionInput {
@@ -308,8 +320,8 @@ export interface AdminCourtSessionInput {
   courtCount: number;
 }
 
-export async function createAdminCourtSession(input: AdminCourtSessionInput, baseUrl = configuredBaseUrl()): Promise<CourtSession> {
-  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions`, courtSessionSchema, {
+export async function createAdminCourtSession(input: AdminCourtSessionInput, baseUrl = configuredBaseUrl()): Promise<CourtSession[]> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions`, z.array(courtSessionSchema), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -329,6 +341,18 @@ export async function archiveAdminCourtSession(sessionId: string, baseUrl = conf
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason: "管理員封存場次" }),
+  });
+}
+
+export async function joinAdminCourtSession(sessionId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions/${encodeURIComponent(sessionId)}/participation`, {
+    method: "POST",
+  });
+}
+
+export async function cancelAdminCourtSession(sessionId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions/${encodeURIComponent(sessionId)}/participation`, {
+    method: "DELETE",
   });
 }
 
@@ -369,6 +393,20 @@ export interface AdminWalletTopUpInput {
 
 export async function topUpAdminWallet(userId: string, input: AdminWalletTopUpInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<WalletResponse> {
   return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/${encodeURIComponent(userId)}/topup`, walletResponseSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export interface AdminWalletBatchTopUpInput {
+  userIds: string[];
+  amount: number;
+  reason?: string;
+}
+
+export async function topUpAdminWallets(input: AdminWalletBatchTopUpInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<AdminWalletTopUpResults> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/topup`, adminWalletTopUpResultsSchema, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
     body: JSON.stringify(input),
@@ -439,6 +477,7 @@ export type AdminNotificationAudience = "ALL_USERS" | "PREMIUM_MEMBERS" | "NORMA
 export interface AdminNotificationInput {
   audience: AdminNotificationAudience;
   individualUserId?: string;
+  individualUserIds?: string[];
   title: string;
   body: string;
   important: boolean;

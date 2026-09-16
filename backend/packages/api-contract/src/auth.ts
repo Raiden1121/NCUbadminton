@@ -8,6 +8,8 @@ export const portalProfileSchema = z.object({
   studentId: z.string().nullable(),
   academyRecords: optionalRecordSchema,
   facultyRecords: optionalRecordSchema,
+  department: z.string().nullable(),
+  grade: z.string().nullable(),
   email: z.string().email().nullable(),
 });
 

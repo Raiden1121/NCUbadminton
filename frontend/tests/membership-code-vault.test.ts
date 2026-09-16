@@ -5,7 +5,7 @@ afterEach(() => clearIssuedMembershipCodes());
 
 describe("membership code vault", () => {
   it("keeps generated codes in SPA memory until explicitly cleared", () => {
-    addIssuedMembershipCodes([{ id: "code-1", code: "NCU-ONE", codePrefix: "NCU-ONE", grant: "PREMIUM_MEMBERSHIP", expiresAt: "2026-09-23T00:00:00.000Z" }]);
+    addIssuedMembershipCodes([{ id: "code-1", code: "NCU-ONE", codePrefix: "NCU-ONE", grant: "PREMIUM_MEMBERSHIP", expiresAt: "2026-09-23T00:00:00.000Z", recipient: null, emailStatus: "NOT_REQUESTED" }]);
     expect(getIssuedMembershipCodes()).toHaveLength(1);
     clearIssuedMembershipCodes();
     expect(getIssuedMembershipCodes()).toEqual([]);
