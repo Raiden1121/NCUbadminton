@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { AppError } from "../../../lib/errors.js";
 import { selectNotificationRecipients, shouldQueueEmail, type NotificationAudience, type NotificationRecipientCandidate } from "../domain/notification.js";
 import type { NotificationStore, NotificationView } from "../application/notification-service.js";
+import { effectiveMembership } from "../../membership/domain/graduation.js";
 
 function toView(row: {
   notification: { id: string; title: string; body: string; important: boolean; createdAt: Date };
@@ -13,10 +14,15 @@ function toView(row: {
 function notificationCandidate(user: {
   id: string;
   portalIdentity: { email: string | null } | null;
-  membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null } | null;
+  membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt?: Date | null } | null;
 }, now: Date, sessionReserver: boolean): NotificationRecipientCandidate {
-  const tier = user.membership?.tier === "PREMIUM" && user.membership.premiumExpiresAt && user.membership.premiumExpiresAt > now
-    ? "PREMIUM"
+  const tier = user.membership
+    ? effectiveMembership({
+        tier: user.membership.tier,
+        premiumExpiresAt: user.membership.premiumExpiresAt,
+        expectedGraduationAt: user.membership.expectedGraduationAt ?? null,
+        now,
+      }).tier
     : "NORMAL";
   return { userId: user.id, tier, email: user.portalIdentity?.email ?? null, sessionReserver };
 }
@@ -42,6 +48,24 @@ export class PrismaNotificationStore implements NotificationStore {
     if (result.count !== 1) throw new AppError({ statusCode: 404, code: "NOTIFICATION_NOT_FOUND", message: "找不到這則通知。" });
   }
 
+  async markAllRead(userId: string): Promise<void> {
+    await this.prisma.notificationRecipient.updateMany({
+      where: { userId, readAt: null },
+      data: { readAt: new Date() },
+    });
+  }
+
+  async deleteForUser(input: { userId: string; notificationId: string }): Promise<void> {
+    const result = await this.prisma.notificationRecipient.deleteMany({
+      where: { userId: input.userId, notificationId: input.notificationId },
+    });
+    if (result.count !== 1) throw new AppError({ statusCode: 404, code: "NOTIFICATION_NOT_FOUND", message: "找不到這則通知。" });
+  }
+
+  async deleteAllForUser(userId: string): Promise<void> {
+    await this.prisma.notificationRecipient.deleteMany({ where: { userId } });
+  }
+
   async publish(input: {
     audience: NotificationAudience;
     individualUserId?: string;
@@ -62,7 +86,7 @@ export class PrismaNotificationStore implements NotificationStore {
         select: {
           id: true,
           portalIdentity: { select: { email: true } },
-          membership: { select: { tier: true, premiumExpiresAt: true } },
+          membership: { select: { tier: true, premiumExpiresAt: true, expectedGraduationAt: true } },
           reservations: input.courtSessionId ? { where: { courtSessionId: input.courtSessionId }, select: { id: true } } : false,
         },
       });

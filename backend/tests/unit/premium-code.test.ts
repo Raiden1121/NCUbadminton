@@ -2,12 +2,42 @@ import { describe, expect, it } from "vitest";
 import {
   createPremiumCodeValue,
   hashPremiumCode,
+  membershipCodeExpiresAt,
   normalizePremiumCode,
   premiumPeriod,
   redeemPremiumCode,
 } from "../../src/modules/membership/domain/premium-code.js";
+import { createMembershipApplication } from "../../src/modules/membership/application/membership-service.js";
 
 describe("premium code domain", () => {
+  it("creates a bounded batch of membership codes", async () => {
+    let receivedCount = 0;
+    const application = createMembershipApplication({
+      pepper: "test-pepper",
+      store: {
+        getMembership: async () => ({ tier: "NORMAL", expiresAt: null }),
+        createCode: async () => { throw new Error("single code path should not be used"); },
+        createCodes: async (input) => {
+          receivedCount = input.count;
+          return Array.from({ length: input.count }, (_, index) => ({
+            id: `code-${index}`,
+            code: `NCU-${index}`,
+            codePrefix: `NCU-${index}`,
+            grant: input.grant,
+            expiresAt: new Date("2026-09-23T00:00:00.000Z"),
+          }));
+        },
+        revokeCode: async () => undefined,
+        redeem: async () => ({ premiumExpiresAt: new Date("2026-10-16T00:00:00.000Z"), membershipTier: "NORMAL", expectedGraduationAt: null }),
+      },
+      now: () => new Date("2026-09-16T00:00:00.000Z"),
+    });
+
+    await expect(application.createCodes?.({ createdById: "admin-1", grant: "PREMIUM_MEMBERSHIP", count: 3 })).resolves.toHaveLength(3);
+    expect(receivedCount).toBe(3);
+    await expect(application.createCodes?.({ createdById: "admin-1", grant: "PREMIUM_MEMBERSHIP", count: 51 })).rejects.toMatchObject({ code: "MEMBERSHIP_CODE_COUNT_INVALID" });
+  });
+
   it("normalizes user input before hashing", () => {
     expect(normalizePremiumCode(" ncu-abc 123 ")).toBe("NCU-ABC123");
     expect(hashPremiumCode(" ncu-abc 123 ", "test-pepper")).toBe(
@@ -19,6 +49,10 @@ describe("premium code domain", () => {
     const value = createPremiumCodeValue(() => Buffer.from("123456789012345678", "hex"));
     expect(value).toBe("NCU-123456789012345678");
     expect(value.slice(0, 8)).toBe("NCU-1234");
+  });
+
+  it("expires an access code exactly seven days after creation", () => {
+    expect(membershipCodeExpiresAt(new Date("2026-09-16T08:00:00.000Z"))).toEqual(new Date("2026-09-23T08:00:00.000Z"));
   });
 
   it("extends an active premium period from its existing expiry", () => {
@@ -68,5 +102,34 @@ describe("premium code domain", () => {
 
     expect(result.premiumExpiresAt.toISOString()).toBe("2026-10-15T00:00:00.000Z");
     expect(received).toEqual({ codeHash: hashPremiumCode("NCU-DEMO", "test-pepper"), userId: "user-1", now });
+  });
+
+  it("keeps role grants as normal membership in the application response", async () => {
+    const application = createMembershipApplication({
+      pepper: "test-pepper",
+      store: {
+        getMembership: async () => ({ tier: "NORMAL", expiresAt: null }),
+        createCode: async () => ({
+          id: "code-1",
+          code: "NCU-ROLE",
+          codePrefix: "NCU-ROLE",
+          grant: "ADMIN_ROLE",
+          expiresAt: new Date("2026-09-23T00:00:00.000Z"),
+        }),
+        revokeCode: async () => undefined,
+        redeem: async () => ({
+          premiumExpiresAt: new Date("2026-10-16T00:00:00.000Z"),
+          membershipTier: "NORMAL",
+          expectedGraduationAt: null,
+        }),
+      },
+      now: () => new Date("2026-09-16T00:00:00.000Z"),
+    });
+
+    await expect(application.redeem({ userId: "user-1", code: "NCU-ROLE" })).resolves.toEqual({
+      tier: "NORMAL",
+      expiresAt: null,
+      expectedGraduationAt: null,
+    });
   });
 });

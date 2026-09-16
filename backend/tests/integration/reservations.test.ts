@@ -62,8 +62,8 @@ const session = {
   endsAt: new Date("2026-09-20T12:00:00.000Z"),
   courtCount: 2,
   capacity: 8,
-  fee: 50,
   status: "OPEN" as const,
+  pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 },
 };
 
 const reservation: ReservationView = {
@@ -75,7 +75,7 @@ const reservation: ReservationView = {
   waitlistPosition: null,
   startsAt: session.startsAt,
   endsAt: session.endsAt,
-  fee: session.fee,
+  fee: 120,
   qrToken: "qr-once",
 };
 
@@ -114,7 +114,66 @@ describe("reservation API", () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()[0]).toMatchObject({ id: session.id, capacity: 8, fee: 50 });
+    expect(response.json()[0]).toMatchObject({ id: session.id, capacity: 8, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } });
+  });
+
+  it("creates a session from courts and whole-hour times without client fee or capacity fields", async () => {
+    let received: unknown;
+    app = await buildApp({
+      config,
+      auth: createAdminAuth(),
+      reservations: {
+        ...createReservations(),
+        createSession: async (input) => {
+          received = input;
+          return { ...session, capacity: input.courtCount * 8 };
+        },
+      },
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/court-sessions",
+      headers: {
+        cookie: "ncu_mis_session=admin-session; ncu_mis_csrf=csrf",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf",
+      },
+      payload: { startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T12:00:00.000Z", courtCount: 2 },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } });
+    expect(received).toEqual({
+      startsAt: new Date("2026-09-20T10:00:00.000Z"),
+      endsAt: new Date("2026-09-20T12:00:00.000Z"),
+      courtCount: 2,
+      actorAdminId: "admin-1",
+    });
+  });
+
+  it("rejects non-whole-hour session times", async () => {
+    let createCalled = false;
+    app = await buildApp({
+      config,
+      auth: createAdminAuth(),
+      reservations: { ...createReservations(), createSession: async (input) => { createCalled = true; return { ...session, ...input }; } },
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/court-sessions",
+      headers: {
+        cookie: "ncu_mis_session=admin-session; ncu_mis_csrf=csrf",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf",
+      },
+      payload: { startsAt: "2026-09-20T10:30:00.000Z", endsAt: "2026-09-20T12:00:00.000Z", courtCount: 2 },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("SESSION_TIME_PRECISION_INVALID");
+    expect(createCalled).toBe(false);
   });
 
   it("requires CSRF and trusted origin when reserving a session", async () => {

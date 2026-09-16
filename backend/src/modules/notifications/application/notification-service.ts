@@ -13,6 +13,9 @@ export interface NotificationView {
 export interface NotificationStore {
   listForUser(userId: string): Promise<NotificationView[]>;
   markRead(input: { userId: string; notificationId: string }): Promise<void>;
+  markAllRead(userId: string): Promise<void>;
+  deleteForUser(input: { userId: string; notificationId: string }): Promise<void>;
+  deleteAllForUser(userId: string): Promise<void>;
   publish(input: {
     audience: NotificationAudience;
     individualUserId?: string;
@@ -27,6 +30,9 @@ export interface NotificationStore {
 export interface NotificationApplication {
   listForUser(userId: string): Promise<NotificationView[]>;
   markRead(input: { userId: string; notificationId: string }): Promise<void>;
+  markAllRead(userId: string): Promise<void>;
+  deleteForUser(input: { userId: string; notificationId: string }): Promise<void>;
+  deleteAllForUser(userId: string): Promise<void>;
   publish(input: Parameters<NotificationStore["publish"]>[0]): ReturnType<NotificationStore["publish"]>;
 }
 
@@ -34,6 +40,9 @@ export function createNotificationApplication(input: { store: NotificationStore 
   return {
     listForUser: (userId) => input.store.listForUser(userId),
     markRead: (value) => input.store.markRead(value),
+    markAllRead: (userId) => input.store.markAllRead(userId),
+    deleteForUser: (value) => input.store.deleteForUser(value),
+    deleteAllForUser: (userId) => input.store.deleteAllForUser(userId),
     async publish(value) {
       if (!value.title.trim() || !value.body.trim()) {
         throw new AppError({ statusCode: 400, code: "NOTIFICATION_CONTENT_INVALID", message: "通知標題與內容不可為空白。" });

@@ -3,6 +3,7 @@ import type { MeResponse } from "@ncu-mis-badminton/api-contract";
 import type { AuthStore } from "../application/auth-service.js";
 import type { NormalizedPortalIdentity, PortalRecord } from "../domain/portal-identity.js";
 import type { ProvisionedAccount } from "../application/provision-user.js";
+import { effectiveMembership } from "../../membership/domain/graduation.js";
 
 const PROVIDER = "ncu-portal";
 
@@ -17,7 +18,7 @@ function toRecord(value: Prisma.JsonValue | null | undefined): Record<string, un
 
 function toAccount(user: {
   id: string;
-  role: "MEMBER" | "ADMIN";
+  role: "MEMBER" | "ADMIN" | "SUPER_ADMIN";
   membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null } | null;
 }): ProvisionedAccount {
   return {
@@ -87,7 +88,7 @@ export class PrismaAuthStore implements AuthStore {
           data: {
             role: input.role,
             portalIdentity: { create: portalIdentityData(input.identity) },
-            membership: { create: { tier: input.membershipTier } },
+            membership: { create: { tier: input.membershipTier, expectedGraduationAt: input.identity.expectedGraduationAt } },
             wallet: { create: { balance: 0 } },
           },
           include: { membership: true },
@@ -125,6 +126,25 @@ export class PrismaAuthStore implements AuthStore {
           syncedAt: new Date(),
         },
       });
+      const membership = await tx.membership.findUnique({ where: { userId: input.userId } });
+      if (membership) {
+        const now = new Date();
+        const next = effectiveMembership({
+          tier: membership.tier,
+          premiumExpiresAt: membership.premiumExpiresAt,
+          expectedGraduationAt: input.identity.expectedGraduationAt,
+          now,
+        });
+        await tx.membership.update({
+          where: { id: membership.id },
+          data: {
+            expectedGraduationAt: input.identity.expectedGraduationAt,
+            ...(membership.tier === "PREMIUM" && next.tier === "NORMAL"
+              ? { tier: "NORMAL", premiumStartedAt: null, premiumExpiresAt: null }
+              : {}),
+          },
+        });
+      }
       return tx.user.findUniqueOrThrow({ include: { membership: true }, where: { id: input.userId } });
     });
     return toAccount(user);
@@ -186,16 +206,22 @@ export class PrismaAuthStore implements AuthStore {
     });
     if (!user) return null;
     const now = new Date();
-    const activePremium = user.membership?.tier === "PREMIUM"
-      && user.membership.premiumExpiresAt !== null
-      && user.membership.premiumExpiresAt > now;
+    const membership = user.membership
+      ? effectiveMembership({
+          tier: user.membership.tier,
+          premiumExpiresAt: user.membership.premiumExpiresAt,
+          expectedGraduationAt: user.membership.expectedGraduationAt,
+          now,
+        })
+      : { tier: "NORMAL" as const, expiresAt: null };
 
     return {
       id: user.id,
       role: user.role,
       membership: {
-        tier: activePremium ? "PREMIUM" : "NORMAL",
-        expiresAt: activePremium ? user.membership!.premiumExpiresAt!.toISOString() : null,
+        tier: membership.tier,
+        expiresAt: membership.expiresAt?.toISOString() ?? null,
+        expectedGraduationAt: user.membership?.expectedGraduationAt?.toISOString() ?? null,
       },
       portal: {
         identifier: user.portalIdentity?.identifier ?? null,

@@ -14,11 +14,12 @@ export const portalProfileSchema = z.object({
 export const membershipSummarySchema = z.object({
   tier: z.enum(["NORMAL", "PREMIUM"]),
   expiresAt: z.string().datetime({ offset: true }).nullable(),
+  expectedGraduationAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 export const meResponseSchema = z.object({
   id: z.string(),
-  role: z.enum(["MEMBER", "ADMIN"]),
+  role: z.enum(["MEMBER", "ADMIN", "SUPER_ADMIN"]),
   membership: membershipSummarySchema,
   portal: portalProfileSchema,
 });

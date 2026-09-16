@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { AppError } from "../../../lib/errors.js";
 import { decideCheckInPayment } from "../../wallet/domain/payment.js";
+import { isAdminRole } from "../../auth/domain/roles.js";
 import { isSameBusinessDate, selectCheckInReservations } from "../domain/qr.js";
 import type { CheckInResult, CheckInStore } from "../application/check-in-service.js";
 
@@ -35,7 +36,7 @@ export class PrismaCheckInStore implements CheckInStore {
       if (!group) throw qrNotFound();
 
       const operator = await tx.user.findUnique({ where: { id: input.adminUserId }, select: { role: true } });
-      if (!operator || operator.role !== "ADMIN") {
+      if (!operator || !isAdminRole(operator.role)) {
         throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以執行報到。" });
       }
 
@@ -77,7 +78,7 @@ export class PrismaCheckInStore implements CheckInStore {
 
       const reservations = await tx.reservation.findMany({
         where: { bookingGroupId: group.id },
-        include: { courtSession: { select: { fee: true, startsAt: true } } },
+        include: { courtSession: { select: { startsAt: true } } },
         orderBy: { id: "asc" },
       });
       const todayReservations = reservations.filter((reservation) => isSameBusinessDate(reservation.courtSession.startsAt, new Date()));
@@ -93,8 +94,8 @@ export class PrismaCheckInStore implements CheckInStore {
 
       const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: group.userId } });
       const owner = await tx.user.findUniqueOrThrow({ where: { id: group.userId }, select: { role: true } });
-      const totalFee = selected.reduce((total, reservation) => total + reservation.courtSession.fee, 0);
-      const decision = decideCheckInPayment({ balance: wallet.balance, fee: totalFee, isAdmin: owner.role === "ADMIN" });
+      const totalFee = selected.reduce((total, reservation) => total + reservation.fee, 0);
+      const decision = decideCheckInPayment({ balance: wallet.balance, fee: totalFee, isAdmin: isAdminRole(owner.role) });
 
       if (decision.method === "TOKEN" && decision.tokenCharge > 0) {
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: decision.nextBalance } });

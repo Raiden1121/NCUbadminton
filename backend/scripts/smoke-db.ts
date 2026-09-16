@@ -27,7 +27,7 @@ try {
   const users = await prisma.$transaction(async (tx) => {
     const admin = await tx.user.create({
       data: {
-        role: "ADMIN",
+        role: "SUPER_ADMIN",
         portalIdentity: { create: { portalId, identifier: `smoke-admin-${suffix}`, chineseName: "Smoke Admin", email: `smoke-admin-${suffix}@example.test`, syncedAt: new Date() } },
         membership: { create: { tier: "NORMAL" } },
         wallet: { create: { balance: 0 } },
@@ -37,7 +37,7 @@ try {
       data: {
         role: "MEMBER",
         portalIdentity: { create: { portalId: portalId + 1n, identifier: `smoke-member-${suffix}`, chineseName: "Smoke Member", email: `smoke-member-${suffix}@example.test`, syncedAt: new Date() } },
-        membership: { create: { tier: "NORMAL" } },
+        membership: { create: { tier: "NORMAL", expectedGraduationAt: new Date("2030-06-30T00:00:00.000Z") } },
         wallet: { create: { balance: 0 } },
       },
     });
@@ -48,18 +48,19 @@ try {
 
   const membershipStore = new PrismaMembershipStore(prisma, codePepper);
   const memberships = createMembershipApplication({ store: membershipStore, pepper: codePepper, now: () => new Date() });
-  const code = await memberships.createCode({ createdById: adminId, durationDays: 30, expiresAt: null });
+  const code = await memberships.createCode({ createdById: adminId, grant: "PREMIUM_MEMBERSHIP" });
   codeId = code.id;
   const premium = await memberships.redeem({ userId: memberId, code: code.code });
 
   const violations = new PrismaViolationStore(prisma);
   const reservations = new PrismaReservationStore(prisma, qrPepper, violations);
+  const startsAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  startsAt.setUTCMinutes(0, 0, 0);
+  const endsAt = new Date(startsAt.getTime() + 2 * 60 * 60 * 1000);
   const createdSession = await reservations.createSession({
-    startsAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
-    endsAt: new Date(Date.now() + 4 * 60 * 60 * 1000),
+    startsAt,
+    endsAt,
     courtCount: 2,
-    capacity: 8,
-    fee: 50,
   });
   sessionId = createdSession.id;
   const booked = await reservations.reserve({ userId: memberId, courtSessionId: sessionId });
@@ -98,6 +99,7 @@ try {
     if (sessionId) await prisma.courtSession.delete({ where: { id: sessionId } }).catch(() => undefined);
     const wallets = await prisma.wallet.findMany({ where: { userId: { in: [memberId, adminId].filter(Boolean) } }, select: { id: true } });
     if (wallets.length) await prisma.walletTransaction.deleteMany({ where: { walletId: { in: wallets.map((row) => row.id) } } });
+    await prisma.cashLedgerEntry.deleteMany({ where: { OR: [{ userId: { in: [memberId, adminId].filter(Boolean) } }, { operatorAdminId: { in: [memberId, adminId].filter(Boolean) } }] } });
     const notifications = await prisma.notificationRecipient.findMany({ where: { userId: { in: [memberId, adminId].filter(Boolean) } }, select: { notificationId: true } });
     const notificationIds = notifications.map((row) => row.notificationId);
     if (notificationIds.length) await prisma.outboxJob.deleteMany({ where: { idempotencyKey: { in: notificationIds.map((id) => `notification-email:${id}`) } } });

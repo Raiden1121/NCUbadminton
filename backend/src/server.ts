@@ -14,6 +14,8 @@ import { createCheckInApplication } from "./modules/check-in/application/check-i
 import { PrismaCheckInStore } from "./modules/check-in/infrastructure/prisma-check-in-store.js";
 import { createWalletApplication } from "./modules/wallet/application/wallet-service.js";
 import { PrismaWalletStore } from "./modules/wallet/infrastructure/prisma-wallet-store.js";
+import { createAccountingApplication } from "./modules/accounting/application/accounting-service.js";
+import { PrismaAccountingStore } from "./modules/accounting/infrastructure/prisma-accounting-store.js";
 import { createNotificationApplication } from "./modules/notifications/application/notification-service.js";
 import { PrismaNotificationStore } from "./modules/notifications/infrastructure/prisma-notification-store.js";
 import { PrismaCompetitionStore } from "./modules/competition/infrastructure/prisma-competition-store.js";
@@ -27,6 +29,7 @@ import { GcsSignedUploadPort } from "./modules/storage/infrastructure/gcs-signed
 import { runEmailDeliveryBatch } from "./modules/notifications/application/email-worker.js";
 import { PrismaEmailDeliveryStore } from "./modules/notifications/infrastructure/prisma-email-delivery-store.js";
 import { createGmailSmtpSender } from "./modules/notifications/infrastructure/gmail-smtp-sender.js";
+import { runCleanupJob } from "./modules/admin/application/cleanup-job.js";
 
 loadRootEnv();
 
@@ -44,6 +47,22 @@ const checkInStore = new PrismaCheckInStore(prisma);
 const checkIn = createCheckInApplication({ store: checkInStore, pepper: config.QR_TOKEN_PEPPER });
 const walletStore = new PrismaWalletStore(prisma);
 const wallet = createWalletApplication({ store: walletStore });
+const accountingStore = new PrismaAccountingStore(prisma);
+const accounting = createAccountingApplication({
+  store: accountingStore,
+  tokenTopUp: async (input) => {
+    await wallet.topUp({
+      userId: input.userId,
+      operatorAdminId: input.operatorAdminId,
+      amount: input.amount,
+      idempotencyKey: input.idempotencyKey,
+      ...(input.description ? { reason: input.description } : {}),
+    });
+    const entry = await accountingStore.getByIdempotencyKey(input.idempotencyKey);
+    if (!entry) throw new Error("Token top-up was completed without a cash ledger entry");
+    return entry;
+  },
+});
 const notificationStore = new PrismaNotificationStore(prisma);
 const notifications = createNotificationApplication({ store: notificationStore });
 const competitionStore = new PrismaCompetitionStore(prisma);
@@ -78,9 +97,11 @@ const app = await buildApp({
   notifications,
   competitions,
   admin,
+  cleanupJob: () => runCleanupJob({ reservations: reservationStore, competitions: competitionStore }),
   noShowJob: () => runNoShowJob({ store: violationStore }),
   ...(emailJob ? { emailJob } : {}),
   ...(storage ? { storage } : {}),
+  accounting,
 });
 
 try {

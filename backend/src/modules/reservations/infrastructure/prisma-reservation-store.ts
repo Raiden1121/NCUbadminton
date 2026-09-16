@@ -10,6 +10,13 @@ import type {
 } from "../application/reservation-service.js";
 import type { PrismaViolationStore } from "../../violations/infrastructure/prisma-violation-store.js";
 import { createImportantNotificationInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
+import { isAdminRole } from "../../auth/domain/roles.js";
+import {
+  assertWholeHourSession,
+  calculateCourtSessionCapacity,
+  calculateReservationFee,
+  COURT_SESSION_PRICING,
+} from "../domain/pricing.js";
 
 const ACTIVE_STATUSES = ["CONFIRMED", "WAITLISTED"] as const;
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -33,7 +40,7 @@ function sessionView(session: {
     endsAt: session.endsAt,
     courtCount: session.courtCount,
     capacity: session.capacity,
-    fee: session.fee,
+    pricing: COURT_SESSION_PRICING,
     status: session.status,
   };
 }
@@ -47,8 +54,9 @@ function reservationView(
     rank: number | null;
     waitlistPosition: number | null;
     cancelledAt: Date | null;
+    fee: number;
   },
-  session: { startsAt: Date; endsAt: Date; fee: number },
+  session: { startsAt: Date; endsAt: Date },
   qrToken?: string,
 ): ReservationView {
   return {
@@ -60,7 +68,7 @@ function reservationView(
     waitlistPosition: reservation.waitlistPosition,
     startsAt: session.startsAt,
     endsAt: session.endsAt,
-    fee: session.fee,
+    fee: reservation.fee,
     ...(reservation.cancelledAt ? { cancelledAt: reservation.cancelledAt } : {}),
     ...(qrToken ? { qrToken } : {}),
   };
@@ -80,7 +88,7 @@ async function activeRows(tx: Transaction, sessionId: string, now: Date) {
         select: {
           id: true,
           role: true,
-          membership: { select: { tier: true, premiumExpiresAt: true } },
+          membership: { select: { tier: true, premiumExpiresAt: true, expectedGraduationAt: true } },
           penalties: {
             where: { startAt: { lte: now }, endAt: { gt: now } },
             select: { id: true },
@@ -102,10 +110,11 @@ function candidateFromRow(row: Awaited<ReturnType<typeof activeRows>>[number], n
     membershipTier: effectiveMembershipTier({
       tier: row.user.membership?.tier ?? "NORMAL",
       premiumExpiresAt: row.user.membership?.premiumExpiresAt ?? null,
+      expectedGraduationAt: row.user.membership?.expectedGraduationAt ?? null,
       now,
     }),
     hasActivePenalty: row.user.penalties.length > 0,
-    isAdmin: row.user.role === "ADMIN",
+    isAdmin: isAdminRole(row.user.role),
     reservedAt: row.reservedAt,
   };
 }
@@ -204,16 +213,13 @@ export class PrismaReservationStore implements ReservationStore {
     startsAt: Date;
     endsAt: Date;
     courtCount: number;
-    capacity: number;
-    fee: number;
     actorAdminId?: string;
   }): Promise<CourtSessionView> {
-    if (input.endsAt <= input.startsAt) {
-      throw new AppError({ statusCode: 400, code: "SESSION_TIME_INVALID", message: "場次結束時間必須晚於開始時間。" });
-    }
-    const session = await this.prisma.courtSession.create({ data: { startsAt: input.startsAt, endsAt: input.endsAt, courtCount: input.courtCount, capacity: input.capacity, fee: input.fee } });
+    assertWholeHourSession({ startsAt: input.startsAt, endsAt: input.endsAt });
+    const capacity = calculateCourtSessionCapacity(input.courtCount);
+    const session = await this.prisma.courtSession.create({ data: { startsAt: input.startsAt, endsAt: input.endsAt, courtCount: input.courtCount, capacity, fee: 0 } });
     if (input.actorAdminId) {
-      await this.prisma.auditLog.create({ data: { actorAdminId: input.actorAdminId, action: "COURT_SESSION_CREATE", entityType: "CourtSession", entityId: session.id, after: { capacity: session.capacity, fee: session.fee } } });
+      await this.prisma.auditLog.create({ data: { actorAdminId: input.actorAdminId, action: "COURT_SESSION_CREATE", entityType: "CourtSession", entityId: session.id, after: { courtCount: session.courtCount, capacity: session.capacity, pricing: { normalHourlyFee: COURT_SESSION_PRICING.normalHourlyFee, premiumHourlyFee: COURT_SESSION_PRICING.premiumHourlyFee } } } });
     }
     return sessionView(session);
   }
@@ -239,16 +245,28 @@ export class PrismaReservationStore implements ReservationStore {
         select: {
           id: true,
           role: true,
-          membership: { select: { tier: true, premiumExpiresAt: true } },
+          membership: { select: { tier: true, premiumExpiresAt: true, expectedGraduationAt: true } },
           penalties: { where: { startAt: { lte: now }, endAt: { gt: now } }, select: { id: true } },
         },
       });
       if (!user) throw notFound("USER_NOT_FOUND", "找不到會員帳號。");
-      if (user.role === "ADMIN") {
+      if (isAdminRole(user.role)) {
         throw new AppError({ statusCode: 409, code: "ADMIN_PARTICIPATION_REQUIRED", message: "管理員請使用場次參與功能，不建立一般會員預約。" });
       }
 
       session = await lockIfDue(tx, session, now);
+      const membershipTier = effectiveMembershipTier({
+        tier: user.membership?.tier ?? "NORMAL",
+        premiumExpiresAt: user.membership?.premiumExpiresAt ?? null,
+        expectedGraduationAt: user.membership?.expectedGraduationAt ?? null,
+        now,
+      });
+      const reservationFee = calculateReservationFee({
+        membershipTier,
+        isAdmin: false,
+        startsAt: session.startsAt,
+        endsAt: session.endsAt,
+      });
       const qrToken = createOpaqueToken();
       const bookingGroup = await tx.bookingGroup.create({
         data: { userId: input.userId, qrTokenHash: hashOpaqueToken(qrToken, this.qrPepper) },
@@ -259,6 +277,7 @@ export class PrismaReservationStore implements ReservationStore {
           courtSessionId: session.id,
           userId: input.userId,
           status: "WAITLISTED",
+          fee: reservationFee,
         },
       });
 
@@ -268,6 +287,48 @@ export class PrismaReservationStore implements ReservationStore {
       const ranked = await tx.reservation.findUniqueOrThrow({ where: { id: created.id } });
       return reservationView(ranked, session, qrToken);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async updateSession(input: {
+    courtSessionId: string;
+    startsAt: Date;
+    endsAt: Date;
+    courtCount: number;
+    actorAdminId: string;
+  }): Promise<CourtSessionView> {
+    assertWholeHourSession({ startsAt: input.startsAt, endsAt: input.endsAt });
+    const capacity = calculateCourtSessionCapacity(input.courtCount);
+    return this.prisma.$transaction(async (tx) => {
+      await lockSession(tx, input.courtSessionId);
+      const existing = await tx.courtSession.findUnique({ where: { id: input.courtSessionId } });
+      if (!existing) throw notFound("COURT_SESSION_NOT_FOUND", "找不到場次。");
+      const now = new Date();
+      if (existing.status !== "OPEN") throw new AppError({ statusCode: 409, code: "SESSION_NOT_OPEN", message: "取消的場次不能編輯。" });
+      if (existing.startsAt <= now || input.startsAt <= now) throw new AppError({ statusCode: 409, code: "SESSION_ALREADY_STARTED", message: "已開始或已過期的場次不能編輯。" });
+      if (existing.rankingLockedAt) throw new AppError({ statusCode: 409, code: "SESSION_RANKING_LOCKED", message: "排名鎖定後不能編輯場次。" });
+
+      const activeReservationCount = await tx.reservation.count({ where: { courtSessionId: existing.id, status: { in: [...ACTIVE_STATUSES] } } });
+      const activeAdminCount = await activeAdminParticipationCount(tx, existing.id);
+      if (activeReservationCount > 0 || activeAdminCount > 0) {
+        throw new AppError({ statusCode: 409, code: "SESSION_HAS_PARTICIPANTS", message: "已有會員或管理員加入的場次不能編輯。" });
+      }
+
+      const updated = await tx.courtSession.update({
+        where: { id: existing.id },
+        data: { startsAt: input.startsAt, endsAt: input.endsAt, courtCount: input.courtCount, capacity },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorAdminId: input.actorAdminId,
+          action: "COURT_SESSION_UPDATE",
+          entityType: "CourtSession",
+          entityId: existing.id,
+          before: { startsAt: existing.startsAt.toISOString(), endsAt: existing.endsAt.toISOString(), courtCount: existing.courtCount, capacity: existing.capacity },
+          after: { startsAt: updated.startsAt.toISOString(), endsAt: updated.endsAt.toISOString(), courtCount: updated.courtCount, capacity: updated.capacity },
+        },
+      });
+      return sessionView(updated);
+    });
   }
 
   async cancel(input: { userId: string; reservationId: string; reason?: string }): Promise<ReservationView> {
@@ -309,7 +370,7 @@ export class PrismaReservationStore implements ReservationStore {
       if (session.status !== "OPEN") throw new AppError({ statusCode: 409, code: "SESSION_NOT_OPEN", message: "這個場次目前無法加入執勤名單。" });
 
       const admin = await tx.user.findUnique({ where: { id: input.adminUserId }, select: { role: true } });
-      if (!admin || admin.role !== "ADMIN") throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以加入場次執勤名單。" });
+      if (!admin || !isAdminRole(admin.role)) throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以加入場次執勤名單。" });
 
       const existing = await tx.adminParticipation.findFirst({
         where: { courtSessionId: session.id, adminUserId: input.adminUserId },
@@ -451,5 +512,39 @@ export class PrismaReservationStore implements ReservationStore {
         await tx.auditLog.create({ data: { actorAdminId: input.actorAdminId, action: "COURT_SESSION_CANCEL", entityType: "CourtSession", entityId: session.id, before: { status: session.status }, after: { status: "CANCELLED", reason: input.reason ?? null } } });
       }
     });
+  }
+
+  async expirePastSessions(input: { now: Date }): Promise<{ scanned: number; changed: number }> {
+    const candidates = await this.prisma.courtSession.findMany({
+      where: { status: "OPEN", endsAt: { lte: input.now } },
+      select: { id: true },
+      orderBy: { endsAt: "asc" },
+    });
+    let changed = 0;
+    for (const candidate of candidates) {
+      const didChange = await this.prisma.$transaction(async (tx) => {
+        await lockSession(tx, candidate.id);
+        const session = await tx.courtSession.findUnique({ where: { id: candidate.id } });
+        if (!session || session.status !== "OPEN" || session.endsAt > input.now) return false;
+        const now = input.now;
+        await tx.courtSession.update({ where: { id: session.id }, data: { status: "CANCELLED", cancelledAt: now } });
+        await tx.reservation.updateMany({
+          where: { courtSessionId: session.id, status: { in: [...ACTIVE_STATUSES] } },
+          data: { status: "SESSION_CANCELLED", cancelledAt: now, cancellationReason: "場次已結束" },
+        });
+        await tx.auditLog.create({
+          data: {
+            action: "COURT_SESSION_EXPIRE",
+            entityType: "CourtSession",
+            entityId: session.id,
+            before: { status: session.status },
+            after: { status: "CANCELLED", reason: "場次已結束" },
+          },
+        });
+        return true;
+      });
+      if (didChange) changed += 1;
+    }
+    return { scanned: candidates.length, changed };
   }
 }

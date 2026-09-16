@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { AppError } from "../../../lib/errors.js";
 import { applyWalletLedgerEntry } from "../domain/ledger.js";
+import { isAdminRole } from "../../auth/domain/roles.js";
 import type { WalletApplication, WalletView, WalletStore } from "../application/wallet-service.js";
 
 function toView(wallet: {
@@ -25,14 +26,14 @@ export class PrismaWalletStore implements WalletStore, WalletApplication {
   async topUp(input: { userId: string; operatorAdminId: string; amount: number; reason?: string; idempotencyKey: string }): Promise<WalletView> {
     return this.prisma.$transaction(async (tx) => {
       const operator = await tx.user.findUnique({ where: { id: input.operatorAdminId }, select: { role: true } });
-      if (!operator || operator.role !== "ADMIN") throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以調整錢包。" });
+      if (!operator || !isAdminRole(operator.role)) throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以調整錢包。" });
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.idempotencyKey}, 0))`);
       const existing = await tx.walletTransaction.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
         include: { wallet: { select: { userId: true } } },
       });
       if (existing) {
-        if (existing.wallet.userId !== input.userId) {
+        if (existing.wallet.userId !== input.userId || existing.amount !== input.amount) {
           throw new AppError({ statusCode: 409, code: "IDEMPOTENCY_KEY_REUSED", message: "冪等請求識別碼已用於其他錢包操作。" });
         }
         return this.getWalletInTransaction(tx, existing.walletId);
@@ -44,7 +45,7 @@ export class PrismaWalletStore implements WalletStore, WalletApplication {
         include: { wallet: { select: { userId: true } } },
       });
       if (existingAfterWalletLock) {
-        if (existingAfterWalletLock.wallet.userId !== input.userId) {
+        if (existingAfterWalletLock.wallet.userId !== input.userId || existingAfterWalletLock.amount !== input.amount) {
           throw new AppError({ statusCode: 409, code: "IDEMPOTENCY_KEY_REUSED", message: "冪等請求識別碼已用於其他錢包操作。" });
         }
         return this.getWalletInTransaction(tx, existingAfterWalletLock.walletId);
@@ -62,6 +63,17 @@ export class PrismaWalletStore implements WalletStore, WalletApplication {
           operatorAdminId: input.operatorAdminId,
           idempotencyKey: input.idempotencyKey,
           ...(input.reason ? { reason: input.reason } : {}),
+        },
+      });
+      await tx.cashLedgerEntry.create({
+        data: {
+          kind: "TOKEN_TOPUP",
+          direction: "INCOME",
+          amount: input.amount,
+          userId: input.userId,
+          description: input.reason ?? "會員 Token 現金加值",
+          operatorAdminId: input.operatorAdminId,
+          idempotencyKey: input.idempotencyKey,
         },
       });
       await tx.auditLog.create({

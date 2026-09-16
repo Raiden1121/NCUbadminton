@@ -27,6 +27,18 @@ export interface CompetitionApplication {
     actorAdminId: string;
   }): Promise<CompetitionView>;
   archive(input: { competitionId: string; actorAdminId: string }): Promise<void>;
+  update?(input: {
+    competitionId: string;
+    title: string;
+    category: string;
+    description: string;
+    startsAt: Date;
+    location?: string;
+    registrationUrl?: string;
+    publish: boolean;
+    actorAdminId: string;
+  }): Promise<CompetitionView>;
+  archivePastCompetitions?(input: { now: Date }): Promise<{ scanned: number; changed: number }>;
 }
 
 export interface CompetitionStore extends CompetitionApplication {}
@@ -43,5 +55,15 @@ export function createCompetitionApplication(input: { store: CompetitionStore })
       return input.store.create({ ...value, ...(registrationUrl ? { registrationUrl } : {}) });
     },
     archive: (value) => input.store.archive(value),
+    ...(input.store.update ? {
+      update: async (value) => {
+        if (!value.title.trim() || !value.category.trim() || !value.description.trim()) {
+          throw new AppError({ statusCode: 400, code: "COMPETITION_CONTENT_INVALID", message: "競賽標題、分類與內容不可為空白。" });
+        }
+        const registrationUrl = value.registrationUrl ? normalizeCompetitionUrl(value.registrationUrl) ?? undefined : undefined;
+        return input.store.update!({ ...value, ...(registrationUrl ? { registrationUrl } : {}) });
+      },
+    } : {}),
+    ...(input.store.archivePastCompetitions ? { archivePastCompetitions: (value) => input.store.archivePastCompetitions!(value) } : {}),
   };
 }

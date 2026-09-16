@@ -1,11 +1,17 @@
 import { createHmac, randomBytes } from "node:crypto";
 
+export const MEMBERSHIP_CODE_VALIDITY_DAYS = 7;
+
+export function membershipCodeExpiresAt(createdAt: Date): Date {
+  return new Date(createdAt.getTime() + MEMBERSHIP_CODE_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+}
+
 export interface PremiumCodeRedemptionStore {
   redeem(input: {
     codeHash: string;
     userId: string;
     now: Date;
-  }): Promise<{ premiumExpiresAt: Date }>;
+  }): Promise<{ premiumExpiresAt: Date; membershipTier?: "NORMAL" | "PREMIUM"; expectedGraduationAt?: Date | null }>;
 }
 
 export interface PremiumPeriodInput {
@@ -49,7 +55,7 @@ export async function redeemPremiumCode(input: {
   pepper: string;
   now?: Date;
   store: PremiumCodeRedemptionStore;
-}): Promise<{ premiumExpiresAt: Date }> {
+}): Promise<{ premiumExpiresAt: Date; membershipTier?: "NORMAL" | "PREMIUM"; expectedGraduationAt?: Date | null }> {
   const normalized = normalizePremiumCode(input.code);
   if (!normalized) throw new Error("Premium code is required");
 

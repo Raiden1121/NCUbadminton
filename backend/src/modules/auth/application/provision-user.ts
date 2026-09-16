@@ -1,6 +1,6 @@
 import type { NormalizedPortalIdentity } from "../domain/portal-identity.js";
 
-export type ProvisionedRole = "MEMBER" | "ADMIN";
+export type ProvisionedRole = "MEMBER" | "ADMIN" | "SUPER_ADMIN";
 export type ProvisionedMembershipTier = "NORMAL" | "PREMIUM";
 
 export interface ProvisionedAccount {
@@ -40,4 +40,3 @@ export async function provisionPortalUser(input: {
     isFirstLogin: true,
   };
 }
-

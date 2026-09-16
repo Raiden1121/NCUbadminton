@@ -9,6 +9,7 @@ import {
 } from "../domain/penalty.js";
 import type { NoShowJobStore } from "../application/no-show-job.js";
 import { createImportantNotificationInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
+import { isAdminRole } from "../../auth/domain/roles.js";
 
 const ACTIVE_RESERVATION_STATUSES = ["CONFIRMED", "WAITLISTED"] as const;
 
@@ -56,7 +57,7 @@ export class PrismaViolationStore implements NoShowJobStore {
         user: { select: { role: true } },
       },
     });
-    if (!reservation || reservation.user.role === "ADMIN" || !ACTIVE_RESERVATION_STATUSES.includes(reservation.status as typeof ACTIVE_RESERVATION_STATUSES[number])) {
+    if (!reservation || isAdminRole(reservation.user.role) || !ACTIVE_RESERVATION_STATUSES.includes(reservation.status as typeof ACTIVE_RESERVATION_STATUSES[number])) {
       return { changed: false, penaltyCreated: false };
     }
     if (!isLateCancellation({ now: input.now, startsAt: reservation.courtSession.startsAt, cutoffMinutes: 60 })) {
@@ -80,7 +81,7 @@ export class PrismaViolationStore implements NoShowJobStore {
       include: { user: { select: { role: true } } },
     });
     if (!reservation) throw new AppError({ statusCode: 404, code: "RESERVATION_NOT_FOUND", message: "找不到預約。" });
-    if (reservation.user.role === "ADMIN") return { changed: false, penaltyCreated: false };
+    if (isAdminRole(reservation.user.role)) return { changed: false, penaltyCreated: false };
     if (input.type === "NO_SHOW" && reservation.status !== "CONFIRMED") return { changed: false, penaltyCreated: false };
     if (input.type === "LATE_CANCEL" && !ACTIVE_RESERVATION_STATUSES.includes(reservation.status as typeof ACTIVE_RESERVATION_STATUSES[number])) {
       return { changed: false, penaltyCreated: false };

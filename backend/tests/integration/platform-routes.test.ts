@@ -6,6 +6,7 @@ import type { WalletApplication, WalletView } from "../../src/modules/wallet/app
 import type { CompetitionApplication, CompetitionView } from "../../src/modules/competition/application/competition-service.js";
 import type { AdminApplication } from "../../src/modules/admin/application/admin-service.js";
 import type { StorageApplication } from "../../src/modules/storage/application/storage-service.js";
+import type { AccountingApplication, CashLedgerEntryView } from "../../src/modules/accounting/application/accounting-service.js";
 
 const config = {
   NODE_ENV: "test" as const,
@@ -33,12 +34,35 @@ const member = {
   portal: { identifier: "ray", chineseName: "陳宇睿", studentId: null, academyRecords: null, facultyRecords: null, email: null },
 };
 
-function auth(role: "MEMBER" | "ADMIN" = "MEMBER"): AuthApplication {
+function auth(role: "MEMBER" | "ADMIN" | "SUPER_ADMIN" = "MEMBER"): AuthApplication {
   return {
     beginPortalLogin: async () => ({ authorizationUrl: "https://portal.example", stateCookie: "state" }),
     completePortalLogin: async () => ({ sessionToken: "session", csrfToken: "csrf", redirectTo: "/" }),
     getCurrentUser: async ({ sessionToken }) => sessionToken === "session" ? { ...member, role } : null,
     revokeSession: async () => undefined,
+  };
+}
+
+const cashEntry: CashLedgerEntryView = {
+  id: "entry-1",
+  kind: "BALL_PURCHASE",
+  direction: "EXPENSE",
+  amount: 300,
+  userId: null,
+  description: "買球",
+  occurredAt: new Date("2026-09-16T00:00:00.000Z"),
+  operatorAdminId: "user-1",
+  status: "ACTIVE",
+  voidedAt: null,
+  voidedById: null,
+  voidReason: null,
+  replacementOfId: null,
+};
+
+function accountingApp(): AccountingApplication {
+  return {
+    recordCashEntry: async () => cashEntry,
+    getSummary: async () => ({ income: 100, expense: 300, balance: -200, entries: [cashEntry] }),
   };
 }
 
@@ -55,6 +79,9 @@ function notificationApp(): NotificationApplication {
   return {
     listForUser: async () => [{ id: "n-1", title: "公告", body: "內容", important: true, createdAt: new Date("2026-09-15T00:00:00.000Z"), readAt: null }],
     markRead: async () => undefined,
+    markAllRead: async () => undefined,
+    deleteForUser: async () => undefined,
+    deleteAllForUser: async () => undefined,
     publish: async () => ({ id: "n-2", recipientCount: 3 }),
   };
 }
@@ -87,7 +114,6 @@ function adminApp(): AdminApplication {
       role: "MEMBER",
       membershipTier: "NORMAL",
       displayName: null,
-      portalIdentifier: "ray",
       chineseName: "陳宇睿",
       studentId: null,
       email: null,
@@ -99,6 +125,9 @@ function adminApp(): AdminApplication {
       reservations: { confirmed: 6, waitlisted: 1 },
       activePenalties: 1,
       pendingOutboxJobs: 2,
+      accounting: { income: 0, expense: 0, balance: 0, recentEntries: [] },
+      recentSessions: [],
+      recentCompetitions: [],
     }),
   };
 }
@@ -142,6 +171,26 @@ describe("wallet and notification API", () => {
     expect(read.statusCode).toBe(204);
   });
 
+  it("supports marking all notifications read and deleting only the current user's copies", async () => {
+    const calls: string[] = [];
+    const notifications = {
+      ...notificationApp(),
+      markAllRead: async (userId: string) => { calls.push(`read-all:${userId}`); },
+      deleteForUser: async (input: { userId: string; notificationId: string }) => { calls.push(`delete:${input.userId}:${input.notificationId}`); },
+      deleteAllForUser: async (userId: string) => { calls.push(`delete-all:${userId}`); },
+    };
+    app = await buildApp({ config, auth: auth(), notifications });
+
+    const readAll = await app.inject({ method: "POST", url: "/api/v1/notifications/read-all", headers: csrfHeaders });
+    const deleteOne = await app.inject({ method: "DELETE", url: "/api/v1/notifications/n-1", headers: csrfHeaders });
+    const deleteAll = await app.inject({ method: "DELETE", url: "/api/v1/notifications", headers: csrfHeaders });
+
+    expect(readAll.statusCode).toBe(204);
+    expect(deleteOne.statusCode).toBe(204);
+    expect(deleteAll.statusCode).toBe(204);
+    expect(calls).toEqual(["read-all:user-1", "delete:user-1:n-1", "delete-all:user-1"]);
+  });
+
   it("lists published competitions for members", async () => {
     app = await buildApp({ config, auth: auth(), competitions: competitionApp() });
     const response = await app.inject({ method: "GET", url: "/api/v1/competitions", headers: { cookie: "ncu_mis_session=session" } });
@@ -149,8 +198,8 @@ describe("wallet and notification API", () => {
     expect(response.json()[0]).toMatchObject({ id: "competition-1", registrationUrl: "https://example.com/register" });
   });
 
-  it("lets an existing admin grant a role and leaves the operation auditable", async () => {
-    app = await buildApp({ config, auth: auth("ADMIN"), admin: adminApp() });
+  it("allows only a super admin to grant a role", async () => {
+    app = await buildApp({ config, auth: auth("SUPER_ADMIN"), admin: adminApp() });
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/admin/users/user-1/role",
@@ -160,11 +209,47 @@ describe("wallet and notification API", () => {
     expect(response.statusCode).toBe(204);
   });
 
+  it("records admin cash accounting entries with CSRF and idempotency", async () => {
+    app = await buildApp({ config, auth: auth("ADMIN"), accounting: accountingApp() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/accounting/entries",
+      headers: { ...csrfHeaders, "idempotency-key": "cash-1" },
+      payload: { kind: "BALL_PURCHASE", amount: 300, description: "買球" },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ kind: "BALL_PURCHASE", direction: "EXPENSE", amount: 300 });
+  });
+
+  it("supports audited cash entry voiding", async () => {
+    const voidedEntry = { ...cashEntry, status: "VOIDED" as const, voidedAt: new Date("2026-09-16T01:00:00.000Z"), voidedById: "user-1", voidReason: "輸入錯誤" };
+    app = await buildApp({
+      config,
+      auth: auth("ADMIN"),
+      accounting: { ...accountingApp(), voidEntry: async () => voidedEntry },
+    });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/accounting/entries/entry-1/void",
+      headers: csrfHeaders,
+      payload: { reason: "輸入錯誤" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id: "entry-1", status: "VOIDED", voidReason: "輸入錯誤" });
+  });
+
   it("returns the admin dashboard only to an admin session", async () => {
     app = await buildApp({ config, auth: auth("ADMIN"), admin: adminApp() });
     const response = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard", headers: { cookie: "ncu_mis_session=session" } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ users: { total: 4 }, reservations: { waitlisted: 1 } });
+  });
+
+  it("serializes dashboard accounting and date-based admin previews", async () => {
+    app = await buildApp({ config, auth: auth("ADMIN"), admin: adminApp() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard", headers: { cookie: "ncu_mis_session=session" } });
+    expect(response.json().accounting.recentEntries).toEqual([]);
+    expect(response.json().recentSessions).toEqual([]);
   });
 
   it("lists searchable admin users only to an admin session", async () => {
@@ -175,7 +260,7 @@ describe("wallet and notification API", () => {
       headers: { cookie: "ncu_mis_session=session" },
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual([expect.objectContaining({ id: "user-1", portalIdentifier: "ray" })]);
+    expect(response.json()).toEqual([expect.objectContaining({ id: "user-1", chineseName: "陳宇睿" })]);
   });
 
   it("rejects admin user lookup for a member session", async () => {
@@ -183,6 +268,55 @@ describe("wallet and notification API", () => {
     const response = await app.inject({ method: "GET", url: "/api/v1/admin/users", headers: { cookie: "ncu_mis_session=session" } });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe("ADMIN_REQUIRED");
+  });
+
+  it("returns protected dashboard details and audit records", async () => {
+    const detailAdmin = {
+      ...adminApp(),
+      getDashboardDetails: async () => ({
+        section: "RESERVATIONS" as const,
+        users: [],
+        sessions: [],
+        reservations: [{
+          id: "reservation-1",
+          userId: "user-1",
+          userName: "陳宇睿",
+          studentId: null,
+          sessionId: "session-1",
+          startsAt: new Date("2026-09-20T10:00:00.000Z"),
+          endsAt: new Date("2026-09-20T12:00:00.000Z"),
+          status: "CONFIRMED" as const,
+          rank: 1,
+          waitlistPosition: null,
+          fee: 120,
+          reservedAt: new Date("2026-09-16T00:00:00.000Z"),
+          cancelledAt: null,
+        }],
+        penalties: [],
+      }),
+      getAuditLogs: async () => [{
+        id: "audit-1",
+        action: "CASH_LEDGER_CREATE",
+        entityType: "CashLedgerEntry",
+        entityId: "entry-1",
+        actorAdminId: "user-1",
+        actorName: "陳宇睿",
+        before: null,
+        after: { amount: 300 },
+        requestId: null,
+        createdAt: new Date("2026-09-16T00:00:00.000Z"),
+      }],
+    };
+    app = await buildApp({ config, auth: auth("ADMIN"), admin: detailAdmin });
+
+    const details = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard/details?section=RESERVATIONS", headers: { cookie: "ncu_mis_session=session" } });
+    const auditLogs = await app.inject({ method: "GET", url: "/api/v1/admin/audit-logs?entityType=CashLedgerEntry", headers: { cookie: "ncu_mis_session=session" } });
+
+    expect(details.statusCode).toBe(200);
+    expect(details.json().reservations[0]).toMatchObject({ id: "reservation-1", userName: "陳宇睿", fee: 120 });
+    expect(details.json().reservations[0].startsAt).toBe("2026-09-20T10:00:00.000Z");
+    expect(auditLogs.statusCode).toBe(200);
+    expect(auditLogs.json()[0]).toMatchObject({ action: "CASH_LEDGER_CREATE", after: { amount: 300 } });
   });
 
   it("protects the scheduler no-show endpoint with the internal job token", async () => {
@@ -200,6 +334,19 @@ describe("wallet and notification API", () => {
     });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toEqual({ scanned: 2, changed: 1, penaltiesCreated: 1 });
+  });
+
+  it("protects the expiry cleanup endpoint with the internal job token", async () => {
+    app = await buildApp({
+      config: { ...config, INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
+      auth: auth(),
+      cleanupJob: async () => ({ sessionsScanned: 2, sessionsChanged: 1, competitionsScanned: 3, competitionsChanged: 2 }),
+    });
+    const denied = await app.inject({ method: "POST", url: "/internal/jobs/cleanup" });
+    const accepted = await app.inject({ method: "POST", url: "/internal/jobs/cleanup", headers: { authorization: "Bearer internal-job-token-1234" } });
+    expect(denied.statusCode).toBe(401);
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toEqual({ sessionsScanned: 2, sessionsChanged: 1, competitionsScanned: 3, competitionsChanged: 2 });
   });
 
   it("protects the email worker endpoint with the same internal job token", async () => {

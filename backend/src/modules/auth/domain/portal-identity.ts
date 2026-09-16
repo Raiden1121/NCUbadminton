@@ -1,3 +1,5 @@
+import { parseExpectedGraduationAt } from "../../membership/domain/graduation.js";
+
 export type PortalRecord = Record<string, string>;
 
 export interface PortalIdentityPayload {
@@ -20,6 +22,7 @@ export interface NormalizedPortalIdentity {
   academyRecords: PortalRecord | null;
   facultyRecords: PortalRecord | null;
   email: string | null;
+  expectedGraduationAt: Date | null;
 }
 
 const ACADEMY_RECORD_KEYS = [
@@ -28,6 +31,11 @@ const ACADEMY_RECORD_KEYS = [
   "degreeKindNo",
   "didGroup",
   "grad",
+  "graduationDate",
+  "graduationAt",
+  "expectedGraduationAt",
+  "expectedGraduationDate",
+  "graduateDate",
   "studentStatus",
 ] as const;
 
@@ -38,6 +46,12 @@ const FACULTY_RECORD_KEYS = [
   "occupation",
   "emTypeNo",
   "esTypeNo",
+  "grad",
+  "graduationDate",
+  "graduationAt",
+  "expectedGraduationAt",
+  "expectedGraduationDate",
+  "graduateDate",
 ] as const;
 
 function optionalString(value: unknown): string | null {
@@ -67,14 +81,22 @@ function normalizePortalId(value: string | number | bigint): bigint {
 }
 
 export function normalizePortalIdentity(payload: PortalIdentityPayload): NormalizedPortalIdentity {
+  const academyRecords = pickRecord(payload.academyRecords, ACADEMY_RECORD_KEYS);
+  const facultyRecords = pickRecord(payload.facultyRecords, FACULTY_RECORD_KEYS);
+  const graduationDates = [academyRecords, facultyRecords]
+    .map(parseExpectedGraduationAt)
+    .filter((date): date is Date => date !== null);
+  const expectedGraduationAt = graduationDates.length === 0
+    ? null
+    : graduationDates.every((date) => date.getTime() === graduationDates[0]!.getTime()) ? graduationDates[0]! : null;
   return {
     portalId: normalizePortalId(payload.id),
     identifier: optionalString(payload.identifier),
     chineseName: optionalString(payload.chineseName),
     studentId: optionalString(payload.studentId),
-    academyRecords: pickRecord(payload.academyRecords, ACADEMY_RECORD_KEYS),
-    facultyRecords: pickRecord(payload.facultyRecords, FACULTY_RECORD_KEYS),
+    academyRecords,
+    facultyRecords,
     email: optionalString(payload.email),
+    expectedGraduationAt,
   };
 }
-

@@ -20,6 +20,35 @@ describe("Prisma admin store", () => {
     expect(courtSessionCount).toHaveBeenCalledWith({ where: { status: "OPEN", startsAt: { gte: expect.any(Date) } } });
   });
 
+  it("only returns future OPEN sessions in the recent session list", async () => {
+    const findMany = vi.fn(async () => [{
+      id: "session-1",
+      startsAt: new Date("2026-09-20T10:00:00.000Z"),
+      endsAt: new Date("2026-09-20T12:00:00.000Z"),
+      courtCount: 2,
+      capacity: 16,
+      status: "OPEN" as const,
+    }]);
+    const count = vi.fn(async () => 0);
+    const prisma = {
+      user: { count },
+      membership: { count },
+      courtSession: { count, findMany },
+      reservation: { count },
+      penalty: { count },
+      outboxJob: { count },
+    } as unknown as PrismaClient;
+
+    const dashboard = await new PrismaAdminStore(prisma).getDashboard();
+
+    expect(dashboard.recentSessions).toEqual([expect.objectContaining({ id: "session-1", capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } })]);
+    expect(findMany).toHaveBeenCalledWith({
+      where: { status: "OPEN", startsAt: { gte: expect.any(Date) } },
+      orderBy: { startsAt: "asc" },
+      take: 5,
+    });
+  });
+
   it("returns searchable user summaries for admin operations", async () => {
     const findMany = vi.fn(async () => [{
       id: "user-1",
@@ -38,7 +67,6 @@ describe("Prisma admin store", () => {
       role: "MEMBER",
       membershipTier: "NORMAL",
       displayName: null,
-      portalIdentifier: "ray",
       chineseName: "陳宇睿",
       studentId: null,
       email: null,

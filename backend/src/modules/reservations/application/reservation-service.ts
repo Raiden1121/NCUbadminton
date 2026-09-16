@@ -1,4 +1,5 @@
 import { AppError } from "../../../lib/errors.js";
+import type { CourtSessionPricing } from "../domain/pricing.js";
 
 export type CourtSessionStatus = "OPEN" | "CANCELLED";
 export type ReservationStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED" | "CHECKED_IN" | "NO_SHOW" | "SESSION_CANCELLED";
@@ -9,7 +10,7 @@ export interface CourtSessionView {
   endsAt: Date;
   courtCount: number;
   capacity: number;
-  fee: number;
+  pricing: CourtSessionPricing;
   status: CourtSessionStatus;
 }
 
@@ -34,8 +35,6 @@ export interface ReservationApplication {
     startsAt: Date;
     endsAt: Date;
     courtCount: number;
-    capacity: number;
-    fee: number;
     actorAdminId?: string;
   }): Promise<CourtSessionView>;
   reserve(input: { userId: string; courtSessionId: string }): Promise<ReservationView>;
@@ -45,6 +44,8 @@ export interface ReservationApplication {
   lockSession(input: { courtSessionId: string; actorAdminId?: string }): Promise<void>;
   changeCapacity(input: { courtSessionId: string; capacity: number; actorAdminId?: string }): Promise<CourtSessionView>;
   cancelSession(input: { courtSessionId: string; reason?: string; actorAdminId?: string }): Promise<void>;
+  updateSession?(input: { courtSessionId: string; startsAt: Date; endsAt: Date; courtCount: number; actorAdminId: string }): Promise<CourtSessionView>;
+  expirePastSessions?(input: { now: Date }): Promise<{ scanned: number; changed: number }>;
 }
 
 export interface ReservationStore extends ReservationApplication {}
@@ -61,6 +62,8 @@ export function createReservationApplication(input: { store: ReservationStore })
     lockSession: (value) => input.store.lockSession(value),
     changeCapacity: (value) => input.store.changeCapacity(value),
     cancelSession: (value) => input.store.cancelSession(value),
+    ...(input.store.updateSession ? { updateSession: (value) => input.store.updateSession!(value) } : {}),
+    ...(input.store.expirePastSessions ? { expirePastSessions: (value) => input.store.expirePastSessions!(value) } : {}),
   };
 }
 

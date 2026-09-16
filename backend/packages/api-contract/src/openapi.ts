@@ -106,6 +106,35 @@ export const openApiDocument = {
         responses: { "204": { description: "Unused code revoked" }, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
+    "/api/v1/admin/accounting/summary": {
+      get: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [
+          { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+          { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+        ],
+        responses: { "200": { $ref: "#/components/responses/CashSummary" }, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/accounting/entries": {
+      get: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [
+          { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+          { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" } },
+        ],
+        responses: { "200": { description: "Cash ledger entries", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CashLedgerEntry" } } } } }, "403": apiErrorResponse },
+      },
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, idempotencyHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CashEntry" } } } },
+        responses: { "201": { description: "Cash ledger entry recorded", content: { "application/json": { schema: { $ref: "#/components/schemas/CashLedgerEntry" } } } }, "400": apiErrorResponse, "403": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
     "/api/v1/court-sessions": {
       get: {
         tags: ["reservations"],
@@ -221,6 +250,20 @@ export const openApiDocument = {
         security: sessionSecurity,
         responses: { "200": { $ref: "#/components/responses/Notifications" }, "401": apiErrorResponse },
       },
+      delete: {
+        tags: ["notifications"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        responses: { "204": { description: "All notifications removed for the current user" }, "401": apiErrorResponse, "403": apiErrorResponse },
+      },
+    },
+    "/api/v1/notifications/read-all": {
+      post: {
+        tags: ["notifications"],
+        security: sessionSecurity,
+        parameters: [csrfHeader],
+        responses: { "204": { description: "All notifications marked read for the current user" }, "401": apiErrorResponse, "403": apiErrorResponse },
+      },
     },
     "/api/v1/notifications/{notificationId}/read": {
       post: {
@@ -228,6 +271,14 @@ export const openApiDocument = {
         security: sessionSecurity,
         parameters: [csrfHeader, { $ref: "#/components/parameters/NotificationId" }],
         responses: { "204": { description: "Notification marked read" }, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/notifications/{notificationId}": {
+      delete: {
+        tags: ["notifications"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/NotificationId" }],
+        responses: { "204": { description: "Notification removed for the current user" }, "401": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
       },
     },
     "/api/v1/admin/notifications": {
@@ -354,6 +405,7 @@ export const openApiDocument = {
       EmailJob: { description: "Email delivery batch summary", content: { "application/json": { schema: { $ref: "#/components/schemas/EmailJob" } } } },
       AdminDashboard: { description: "Admin operational summary", content: { "application/json": { schema: { $ref: "#/components/schemas/AdminDashboard" } } } },
       AdminUsers: { description: "Users available for admin operations", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/AdminUser" } } } } },
+      CashSummary: { description: "Cash ledger summary", content: { "application/json": { schema: { $ref: "#/components/schemas/CashSummary" } } } },
     },
     schemas: {
       ApiError: {
@@ -388,14 +440,18 @@ export const openApiDocument = {
       Membership: {
         type: "object",
         required: ["tier", "expiresAt"],
-        properties: { tier: { type: "string", enum: ["NORMAL", "PREMIUM"] }, expiresAt: { type: "string", format: "date-time", nullable: true } },
+        properties: {
+          tier: { type: "string", enum: ["NORMAL", "PREMIUM"] },
+          expiresAt: { type: "string", format: "date-time", nullable: true },
+          expectedGraduationAt: { type: "string", format: "date-time", nullable: true },
+        },
       },
       Me: {
         type: "object",
         required: ["id", "role", "membership", "portal"],
         properties: {
           id: { type: "string" },
-          role: { type: "string", enum: ["MEMBER", "ADMIN"] },
+          role: { type: "string", enum: ["MEMBER", "ADMIN", "SUPER_ADMIN"] },
           membership: { $ref: "#/components/schemas/Membership" },
           portal: { $ref: "#/components/schemas/PortalProfile" },
         },
@@ -403,30 +459,72 @@ export const openApiDocument = {
       PremiumCodeRedeem: { type: "object", required: ["code"], properties: { code: { type: "string", minLength: 1, maxLength: 128 } } },
       PremiumCodeCreate: {
         type: "object",
-        required: ["durationDays"],
-        properties: { durationDays: { type: "integer", minimum: 1, maximum: 3650 }, expiresAt: { type: "string", format: "date-time", nullable: true } },
+        required: ["grant"],
+        properties: { grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] } },
       },
       PremiumCode: {
         type: "object",
-        required: ["id", "code", "codePrefix", "durationDays", "expiresAt"],
+        required: ["id", "code", "codePrefix", "grant", "expiresAt"],
         properties: {
           id: { type: "string", format: "uuid" },
           code: { type: "string" },
           codePrefix: { type: "string" },
-          durationDays: { type: "integer" },
-          expiresAt: { type: "string", format: "date-time", nullable: true },
+          grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] },
+          expiresAt: { type: "string", format: "date-time" },
+        },
+      },
+      CashLedgerEntry: {
+        type: "object",
+        required: ["id", "kind", "direction", "amount", "userId", "description", "occurredAt", "operatorAdminId"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          kind: { type: "string", enum: ["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] },
+          direction: { type: "string", enum: ["INCOME", "EXPENSE"] },
+          amount: { type: "integer", minimum: 1 },
+          userId: { type: "string", format: "uuid", nullable: true },
+          description: { type: "string", nullable: true },
+          occurredAt: { type: "string", format: "date-time" },
+          operatorAdminId: { type: "string", format: "uuid" },
+        },
+      },
+      CashSummary: {
+        type: "object",
+        required: ["income", "expense", "balance", "entries"],
+        properties: {
+          income: { type: "integer", minimum: 0 },
+          expense: { type: "integer", minimum: 0 },
+          balance: { type: "integer" },
+          entries: { type: "array", items: { $ref: "#/components/schemas/CashLedgerEntry" } },
+        },
+      },
+      CashEntry: {
+        type: "object",
+        required: ["kind", "amount"],
+        properties: {
+          kind: { type: "string", enum: ["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] },
+          amount: { type: "integer", minimum: 1, maximum: 1000000 },
+          userId: { type: "string", format: "uuid" },
+          description: { type: "string", maxLength: 500 },
+          occurredAt: { type: "string", format: "date-time" },
         },
       },
       CourtSession: {
         type: "object",
-        required: ["id", "startsAt", "endsAt", "courtCount", "capacity", "fee", "status"],
+        required: ["id", "startsAt", "endsAt", "courtCount", "capacity", "pricing", "status"],
         properties: {
           id: { type: "string", format: "uuid" },
           startsAt: { type: "string", format: "date-time" },
           endsAt: { type: "string", format: "date-time" },
           courtCount: { type: "integer", minimum: 1 },
           capacity: { type: "integer", minimum: 1 },
-          fee: { type: "integer", minimum: 0 },
+          pricing: {
+            type: "object",
+            required: ["normalHourlyFee", "premiumHourlyFee"],
+            properties: {
+              normalHourlyFee: { type: "integer", minimum: 0 },
+              premiumHourlyFee: { type: "integer", minimum: 0 },
+            },
+          },
           status: { type: "string", enum: ["OPEN", "CANCELLED"] },
         },
       },
@@ -455,13 +553,11 @@ export const openApiDocument = {
       },
       SessionCreate: {
         type: "object",
-        required: ["startsAt", "endsAt", "courtCount", "capacity", "fee"],
+        required: ["startsAt", "endsAt", "courtCount"],
         properties: {
           startsAt: { type: "string", format: "date-time" },
           endsAt: { type: "string", format: "date-time" },
           courtCount: { type: "integer", minimum: 1, maximum: 100 },
-          capacity: { type: "integer", minimum: 1, maximum: 1000 },
-          fee: { type: "integer", minimum: 0, maximum: 1000000 },
         },
       },
       Capacity: { type: "object", required: ["capacity"], properties: { capacity: { type: "integer", minimum: 1, maximum: 1000 } } },
@@ -554,7 +650,7 @@ export const openApiDocument = {
           publish: { type: "boolean", default: false },
         },
       },
-      RoleChange: { type: "object", required: ["role"], properties: { role: { type: "string", enum: ["MEMBER", "ADMIN"] } } },
+      RoleChange: { type: "object", required: ["role"], properties: { role: { type: "string", enum: ["MEMBER", "ADMIN", "SUPER_ADMIN"] } } },
       UploadRequest: {
         type: "object",
         required: ["fileName", "contentType", "sizeBytes"],
@@ -581,24 +677,35 @@ export const openApiDocument = {
       },
       AdminDashboard: {
         type: "object",
-        required: ["users", "courtSessions", "reservations", "activePenalties", "pendingOutboxJobs"],
+        required: ["users", "courtSessions", "reservations", "activePenalties", "pendingOutboxJobs", "accounting", "recentSessions", "recentCompetitions"],
         properties: {
           users: { type: "object", required: ["total", "admins", "premium"], properties: { total: { type: "integer" }, admins: { type: "integer" }, premium: { type: "integer" } } },
           courtSessions: { type: "object", required: ["open", "upcoming"], properties: { open: { type: "integer" }, upcoming: { type: "integer" } } },
           reservations: { type: "object", required: ["confirmed", "waitlisted"], properties: { confirmed: { type: "integer" }, waitlisted: { type: "integer" } } },
           activePenalties: { type: "integer" },
           pendingOutboxJobs: { type: "integer" },
+          accounting: {
+            type: "object",
+            required: ["income", "expense", "balance", "recentEntries"],
+            properties: {
+              income: { type: "integer", minimum: 0 },
+              expense: { type: "integer", minimum: 0 },
+              balance: { type: "integer" },
+              recentEntries: { type: "array", items: { $ref: "#/components/schemas/CashLedgerEntry" } },
+            },
+          },
+          recentSessions: { type: "array", items: { $ref: "#/components/schemas/CourtSession" } },
+          recentCompetitions: { type: "array", items: { $ref: "#/components/schemas/Competition" } },
         },
       },
       AdminUser: {
         type: "object",
-        required: ["id", "role", "membershipTier", "displayName", "portalIdentifier", "chineseName", "studentId", "email"],
+        required: ["id", "role", "membershipTier", "displayName", "chineseName", "studentId", "email"],
         properties: {
           id: { type: "string", format: "uuid" },
-          role: { type: "string", enum: ["MEMBER", "ADMIN"] },
+          role: { type: "string", enum: ["MEMBER", "ADMIN", "SUPER_ADMIN"] },
           membershipTier: { type: "string", enum: ["NORMAL", "PREMIUM"] },
           displayName: { type: "string", nullable: true },
-          portalIdentifier: { type: "string", nullable: true },
           chineseName: { type: "string", nullable: true },
           studentId: { type: "string", nullable: true },
           email: { type: "string", format: "email", nullable: true },

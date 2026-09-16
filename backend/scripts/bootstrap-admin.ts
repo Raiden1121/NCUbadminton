@@ -17,8 +17,8 @@ const prisma = createPrismaClient();
 try {
   const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended('ncu-mis-badminton-admin-bootstrap', 0))`);
-    const adminCount = await tx.user.count({ where: { role: "ADMIN" } });
-    if (adminCount > 0) throw new Error("Admin bootstrap has already been completed; use an existing Admin session to grant roles.");
+    const superAdminCount = await tx.user.count({ where: { role: "SUPER_ADMIN" } });
+    if (superAdminCount > 0) throw new Error("Super admin bootstrap has already been completed; use an existing Super Admin session to grant roles.");
 
     const identity = await tx.portalIdentity.findFirst({
       where: { identifier },
@@ -28,7 +28,7 @@ try {
 
     const updated = await tx.user.update({
       where: { id: identity.userId },
-      data: { role: "ADMIN" },
+      data: { role: "SUPER_ADMIN" },
     });
     await tx.auditLog.create({
       data: {
@@ -42,7 +42,7 @@ try {
     return updated;
   });
 
-  console.log(`Bootstrapped ADMIN role for ${identifier} (${result.id}). Remove bootstrap settings after use.`);
+  console.log(`Bootstrapped SUPER_ADMIN role for ${identifier} (${result.id}). Remove bootstrap settings after use.`);
 } finally {
   await prisma.$disconnect();
 }

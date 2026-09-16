@@ -19,9 +19,19 @@ import type { ReservationApplication, CourtSessionView, ReservationView } from "
 import type { CheckInApplication } from "./modules/check-in/application/check-in-service.js";
 import type { WalletApplication, WalletView } from "./modules/wallet/application/wallet-service.js";
 import type { NotificationApplication, NotificationView } from "./modules/notifications/application/notification-service.js";
+import { assertWholeHourSession } from "./modules/reservations/domain/pricing.js";
 import type { CompetitionApplication, CompetitionView } from "./modules/competition/application/competition-service.js";
-import type { AdminApplication } from "./modules/admin/application/admin-service.js";
+import type {
+  AdminApplication,
+  AdminAuditLogView,
+  AdminDashboardDetailsView,
+  AdminDashboardView,
+  AdminSessionDetailsView,
+  AdminUserActivityView,
+} from "./modules/admin/application/admin-service.js";
 import type { StorageApplication, SignedUpload } from "./modules/storage/application/storage-service.js";
+import { isAdminRole } from "./modules/auth/domain/roles.js";
+import type { AccountingApplication, CashLedgerEntryView } from "./modules/accounting/application/accounting-service.js";
 
 const callbackQuerySchema = z.object({
   code: z.string().min(1).optional(),
@@ -42,9 +52,16 @@ export interface AppDependencies {
   notifications?: NotificationApplication;
   competitions?: CompetitionApplication;
   admin?: AdminApplication;
+  cleanupJob?: () => Promise<{
+    sessionsScanned: number;
+    sessionsChanged: number;
+    competitionsScanned: number;
+    competitionsChanged: number;
+  }>;
   noShowJob?: () => Promise<{ scanned: number; changed: number; penaltiesCreated: number }>;
   emailJob?: () => Promise<{ scanned: number; sent: number; failed: number }>;
   storage?: StorageApplication;
+  accounting?: AccountingApplication;
 }
 
 function setSessionCookies(reply: any, config: AppConfig, result: { sessionToken: string; csrfToken: string }) {
@@ -104,7 +121,7 @@ async function requireUser(
 }
 
 function requireAdmin(user: MeResponse): void {
-  if (user.role !== "ADMIN") {
+  if (!isAdminRole(user.role)) {
     throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以執行這項操作。" });
   }
 }
@@ -123,9 +140,9 @@ function requireInternalJob(request: { headers: Record<string, string | string[]
 
 const premiumCodeRedeemSchema = z.object({ code: z.string().trim().min(1).max(128) });
 const premiumCodeCreateSchema = z.object({
-  durationDays: z.coerce.number().int().min(1).max(3650),
-  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+  grant: z.enum(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]),
 });
+const premiumCodeBatchSchema = premiumCodeCreateSchema.extend({ count: z.coerce.number().int().min(1).max(50) });
 const sessionRangeQuerySchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
@@ -134,8 +151,6 @@ const sessionCreateSchema = z.object({
   startsAt: z.string().datetime({ offset: true }),
   endsAt: z.string().datetime({ offset: true }),
   courtCount: z.coerce.number().int().min(1).max(100),
-  capacity: z.coerce.number().int().min(1).max(1000),
-  fee: z.coerce.number().int().min(0).max(1_000_000),
 });
 const capacitySchema = z.object({ capacity: z.coerce.number().int().min(1).max(1000) });
 const idParamSchema = z.object({ id: z.string().min(1).max(100) });
@@ -167,7 +182,33 @@ const competitionCreateSchema = z.object({
 const competitionIdParamSchema = z.object({ competitionId: z.string().min(1).max(100) });
 const userIdParamSchema = z.object({ userId: z.string().min(1).max(100) });
 const adminUserQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
-const roleBodySchema = z.object({ role: z.enum(["MEMBER", "ADMIN"]) });
+const adminDashboardDetailsQuerySchema = z.object({ section: z.enum(["USERS", "RESERVATIONS", "PENALTIES"]) });
+const adminAuditLogQuerySchema = z.object({
+  entityType: z.string().trim().max(100).optional(),
+  entityId: z.string().trim().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+const roleBodySchema = z.object({ role: z.enum(["MEMBER", "ADMIN", "SUPER_ADMIN"]) });
+const cashEntrySchema = z.object({
+  kind: z.enum(["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"]),
+  amount: z.coerce.number().int().min(1).max(1_000_000),
+  userId: z.string().min(1).max(100).optional(),
+  description: z.string().trim().max(500).optional(),
+  occurredAt: z.string().datetime({ offset: true }).optional(),
+});
+const cashVoidSchema = z.object({ reason: z.string().trim().min(1).max(500) });
+const cashCorrectionSchema = z.object({
+  kind: z.enum(["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"]),
+  amount: z.coerce.number().int().min(1).max(1_000_000),
+  userId: z.string().min(1).max(100).optional(),
+  description: z.string().trim().max(500).optional(),
+  occurredAt: z.string().datetime({ offset: true }).optional(),
+  reason: z.string().trim().min(1).max(500),
+});
+const cashSummaryQuerySchema = z.object({
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+});
 const uploadRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   contentType: z.string().trim().min(1).max(100),
@@ -176,9 +217,13 @@ const uploadRequestSchema = z.object({
 
 function serializeSession(session: CourtSessionView) {
   return {
-    ...session,
+    id: session.id,
     startsAt: session.startsAt.toISOString(),
     endsAt: session.endsAt.toISOString(),
+    courtCount: session.courtCount,
+    capacity: session.capacity,
+    pricing: session.pricing,
+    status: session.status,
   };
 }
 
@@ -215,7 +260,79 @@ function serializeSignedUpload(upload: SignedUpload) {
   return { ...upload, expiresAt: upload.expiresAt.toISOString() };
 }
 
-export async function buildApp({ config, auth, membership, reservations, checkIn, wallet, notifications, competitions, admin, noShowJob, emailJob, storage }: AppDependencies): Promise<FastifyInstance> {
+function serializeCashLedgerEntry(entry: CashLedgerEntryView) {
+  return { ...entry, occurredAt: entry.occurredAt.toISOString(), voidedAt: entry.voidedAt?.toISOString() ?? null };
+}
+
+function serializeAdminDashboard(view: AdminDashboardView) {
+  return {
+    ...view,
+    accounting: {
+      ...view.accounting,
+      recentEntries: view.accounting.recentEntries.map(serializeCashLedgerEntry),
+    },
+    recentSessions: view.recentSessions.map(serializeSession),
+    recentCompetitions: view.recentCompetitions.map(serializeCompetition),
+  };
+}
+
+function serializeAdminAuditLog(log: AdminAuditLogView) {
+  return { ...log, createdAt: log.createdAt.toISOString() };
+}
+
+function serializeAdminDashboardDetails(view: AdminDashboardDetailsView) {
+  return {
+    section: view.section,
+    users: view.users,
+    sessions: view.sessions.map((session) => ({ ...session, startsAt: session.startsAt.toISOString(), endsAt: session.endsAt.toISOString() })),
+    reservations: view.reservations.map((reservation) => ({
+      ...reservation,
+      startsAt: reservation.startsAt.toISOString(),
+      endsAt: reservation.endsAt.toISOString(),
+      reservedAt: reservation.reservedAt.toISOString(),
+      cancelledAt: reservation.cancelledAt?.toISOString() ?? null,
+    })),
+    penalties: view.penalties.map((penalty) => ({
+      ...penalty,
+      occurredAt: penalty.occurredAt.toISOString(),
+      startAt: penalty.startAt.toISOString(),
+      endAt: penalty.endAt.toISOString(),
+    })),
+  };
+}
+
+function serializeAdminSessionDetails(view: AdminSessionDetailsView) {
+  return {
+    session: serializeSession(view.session),
+    reservations: serializeAdminDashboardDetails({ section: "RESERVATIONS", users: [], sessions: [], reservations: view.reservations, penalties: [] }).reservations,
+    adminParticipations: view.adminParticipations.map((participation) => ({
+      ...participation,
+      joinedAt: participation.joinedAt.toISOString(),
+      cancelledAt: participation.cancelledAt?.toISOString() ?? null,
+    })),
+    payments: view.payments.map((payment) => ({ ...payment, createdAt: payment.createdAt.toISOString() })),
+    checkIns: view.checkIns.map((checkIn) => ({ ...checkIn, checkedInAt: checkIn.checkedInAt.toISOString() })),
+    auditLogs: view.auditLogs.map(serializeAdminAuditLog),
+  };
+}
+
+function serializeAdminUserActivity(view: AdminUserActivityView) {
+  return {
+    user: view.user,
+    reservations: serializeAdminDashboardDetails({ section: "RESERVATIONS", users: [], sessions: [], reservations: view.reservations, penalties: [] }).reservations,
+    payments: view.payments.map((payment) => ({ ...payment, createdAt: payment.createdAt.toISOString() })),
+    penalties: view.penalties.map((penalty) => ({
+      ...penalty,
+      occurredAt: penalty.occurredAt.toISOString(),
+      startAt: penalty.startAt.toISOString(),
+      endAt: penalty.endAt.toISOString(),
+    })),
+    walletTransactions: view.walletTransactions.map((transaction) => ({ ...transaction, createdAt: transaction.createdAt.toISOString() })),
+    auditLogs: view.auditLogs.map(serializeAdminAuditLog),
+  };
+}
+
+export async function buildApp({ config, auth, membership, reservations, checkIn, wallet, notifications, competitions, admin, cleanupJob, noShowJob, emailJob, storage, accounting }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.NODE_ENV === "test" ? false : {
       level: "info",
@@ -289,6 +406,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     });
   }
 
+  if (cleanupJob) {
+    app.post("/internal/jobs/cleanup", async (request, reply) => {
+      requireInternalJob(request, config);
+      return reply.send(await cleanupJob());
+    });
+  }
+
   if (emailJob) {
     app.post("/internal/jobs/email", async (request, reply) => {
       requireInternalJob(request, config);
@@ -338,7 +462,11 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     app.get("/api/v1/membership", async (request) => {
       const user = await requireUser(request, config, auth);
       const result = await membership.getMembership(user.id);
-      return { tier: result.tier, expiresAt: result.expiresAt?.toISOString() ?? null };
+      return {
+        tier: result.tier,
+        expiresAt: result.expiresAt?.toISOString() ?? null,
+        ...(result.expectedGraduationAt !== undefined ? { expectedGraduationAt: result.expectedGraduationAt?.toISOString() ?? null } : {}),
+      };
     });
 
     app.post("/api/v1/membership/premium-codes/redeem", async (request, reply) => {
@@ -346,7 +474,11 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const user = await requireUser(request, config, auth);
       const body = premiumCodeRedeemSchema.parse(request.body);
       const result = await membership.redeem({ userId: user.id, code: body.code });
-      return reply.send({ tier: result.tier, expiresAt: result.expiresAt?.toISOString() ?? null });
+      return reply.send({
+        tier: result.tier,
+        expiresAt: result.expiresAt?.toISOString() ?? null,
+        ...(result.expectedGraduationAt !== undefined ? { expectedGraduationAt: result.expectedGraduationAt?.toISOString() ?? null } : {}),
+      });
     });
 
     app.post("/api/v1/admin/premium-codes", async (request, reply) => {
@@ -356,16 +488,31 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const body = premiumCodeCreateSchema.parse(request.body);
       const result = await membership.createCode({
         createdById: user.id,
-        durationDays: body.durationDays,
-        expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+        grant: body.grant,
       });
       return reply.status(201).send({
         id: result.id,
         code: result.code,
         codePrefix: result.codePrefix,
-        durationDays: result.durationDays,
-        expiresAt: result.expiresAt?.toISOString() ?? null,
+        grant: result.grant,
+        expiresAt: result.expiresAt.toISOString(),
       });
+    });
+
+    app.post("/api/v1/admin/premium-codes/batch", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      requireAdmin(user);
+      const body = premiumCodeBatchSchema.parse(request.body);
+      if (!membership.createCodes) throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_BATCH_UNAVAILABLE", message: "批次入會碼功能尚未啟用。" });
+      const results = await membership.createCodes({ createdById: user.id, grant: body.grant, count: body.count });
+      return reply.status(201).send(results.map((result) => ({
+        id: result.id,
+        code: result.code,
+        codePrefix: result.codePrefix,
+        grant: result.grant,
+        expiresAt: result.expiresAt.toISOString(),
+      })));
     });
 
     app.post("/api/v1/admin/premium-codes/:codeId/revoke", async (request, reply) => {
@@ -399,7 +546,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     app.post("/api/v1/court-sessions/:id/reservations", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const user = await requireUser(request, config, auth);
-      if (user.role === "ADMIN") {
+      if (isAdminRole(user.role)) {
         throw new AppError({ statusCode: 409, code: "ADMIN_PARTICIPATION_REQUIRED", message: "管理員請使用場次參與功能，不建立一般會員預約。" });
       }
       const params = idParamSchema.parse(request.params);
@@ -443,12 +590,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const user = await requireUser(request, config, auth);
       requireAdmin(user);
       const body = sessionCreateSchema.parse(request.body);
+      const startsAt = new Date(body.startsAt);
+      const endsAt = new Date(body.endsAt);
+      assertWholeHourSession({ startsAt, endsAt });
       const result = await reservations.createSession({
-        startsAt: new Date(body.startsAt),
-        endsAt: new Date(body.endsAt),
+        startsAt,
+        endsAt,
         courtCount: body.courtCount,
-        capacity: body.capacity,
-        fee: body.fee,
         actorAdminId: user.id,
       });
       return reply.status(201).send(serializeSession(result));
@@ -461,6 +609,25 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const params = idParamSchema.parse(request.params);
       await reservations.lockSession({ courtSessionId: params.id, actorAdminId: user.id });
       return reply.status(204).send();
+    });
+
+    app.patch("/api/v1/admin/court-sessions/:id", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = idParamSchema.parse(request.params);
+      const body = sessionCreateSchema.parse(request.body);
+      if (!reservations.updateSession) {
+        throw new AppError({ statusCode: 501, code: "SESSION_EDIT_UNAVAILABLE", message: "場次編輯功能尚未啟用。" });
+      }
+      const result = await reservations.updateSession({
+        courtSessionId: params.id,
+        startsAt: new Date(body.startsAt),
+        endsAt: new Date(body.endsAt),
+        courtCount: body.courtCount,
+        actorAdminId: admin.id,
+      });
+      return reply.send(serializeSession(result));
     });
 
     app.patch("/api/v1/admin/court-sessions/:id/capacity", async (request, reply) => {
@@ -535,10 +702,104 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     });
   }
 
+  if (accounting) {
+    app.get("/api/v1/admin/accounting/summary", async (request) => {
+      const adminUser = await requireUser(request, config, auth);
+      requireAdmin(adminUser);
+      const query = cashSummaryQuerySchema.parse(request.query ?? {});
+      const now = new Date();
+      const from = query.from ? new Date(query.from) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const to = query.to ? new Date(query.to) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const result = await accounting.getSummary({ from, to });
+      return { ...result, entries: result.entries.map(serializeCashLedgerEntry) };
+    });
+
+    app.get("/api/v1/admin/accounting/entries", async (request) => {
+      const adminUser = await requireUser(request, config, auth);
+      requireAdmin(adminUser);
+      const query = cashSummaryQuerySchema.parse(request.query ?? {});
+      const now = new Date();
+      const from = query.from ? new Date(query.from) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const to = query.to ? new Date(query.to) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const result = await accounting.getSummary({ from, to });
+      return result.entries.map(serializeCashLedgerEntry);
+    });
+
+    app.post("/api/v1/admin/accounting/entries", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const adminUser = await requireUser(request, config, auth);
+      requireAdmin(adminUser);
+      const body = cashEntrySchema.parse(request.body);
+      const idempotencyHeader = request.headers["idempotency-key"];
+      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+      if (!idempotencyKey) throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
+      const result = await accounting.recordCashEntry({
+        kind: body.kind,
+        amount: body.amount,
+        operatorAdminId: adminUser.id,
+        idempotencyKey,
+        ...(body.userId ? { userId: body.userId } : {}),
+        ...(body.description ? { description: body.description } : {}),
+        ...(body.occurredAt ? { occurredAt: new Date(body.occurredAt) } : {}),
+      });
+      return reply.status(201).send(serializeCashLedgerEntry(result));
+    });
+
+    app.post("/api/v1/admin/accounting/entries/:entryId/void", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const adminUser = await requireUser(request, config, auth);
+      requireAdmin(adminUser);
+      const params = z.object({ entryId: z.string().min(1).max(100) }).parse(request.params);
+      const body = cashVoidSchema.parse(request.body);
+      if (!accounting.voidEntry) throw new AppError({ statusCode: 501, code: "CASH_CORRECTION_UNAVAILABLE", message: "帳務更正功能尚未啟用。" });
+      return reply.send(serializeCashLedgerEntry(await accounting.voidEntry({ entryId: params.entryId, actorAdminId: adminUser.id, reason: body.reason })));
+    });
+
+    app.post("/api/v1/admin/accounting/entries/:entryId/correct", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const adminUser = await requireUser(request, config, auth);
+      requireAdmin(adminUser);
+      const params = z.object({ entryId: z.string().min(1).max(100) }).parse(request.params);
+      const body = cashCorrectionSchema.parse(request.body);
+      const idempotencyHeader = request.headers["idempotency-key"];
+      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+      if (!idempotencyKey) throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
+      if (!accounting.correctEntry) throw new AppError({ statusCode: 501, code: "CASH_CORRECTION_UNAVAILABLE", message: "帳務更正功能尚未啟用。" });
+      return reply.send(serializeCashLedgerEntry(await accounting.correctEntry({
+        entryId: params.entryId,
+        actorAdminId: adminUser.id,
+        reason: body.reason,
+        replacement: {
+          kind: body.kind,
+          amount: body.amount,
+          operatorAdminId: adminUser.id,
+          idempotencyKey,
+          ...(body.userId ? { userId: body.userId } : {}),
+          ...(body.description ? { description: body.description } : {}),
+          ...(body.occurredAt ? { occurredAt: new Date(body.occurredAt) } : {}),
+        },
+      })));
+    });
+  }
+
   if (notifications) {
     app.get("/api/v1/notifications", async (request) => {
       const user = await requireUser(request, config, auth);
       return (await notifications.listForUser(user.id)).map(serializeNotification);
+    });
+
+    app.post("/api/v1/notifications/read-all", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      await notifications.markAllRead(user.id);
+      return reply.status(204).send();
+    });
+
+    app.delete("/api/v1/notifications", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      await notifications.deleteAllForUser(user.id);
+      return reply.status(204).send();
     });
 
     app.post("/api/v1/notifications/:notificationId/read", async (request, reply) => {
@@ -546,6 +807,14 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const user = await requireUser(request, config, auth);
       const params = notificationIdParamSchema.parse(request.params);
       await notifications.markRead({ userId: user.id, notificationId: params.notificationId });
+      return reply.status(204).send();
+    });
+
+    app.delete("/api/v1/notifications/:notificationId", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      const params = notificationIdParamSchema.parse(request.params);
+      await notifications.deleteForUser({ userId: user.id, notificationId: params.notificationId });
       return reply.status(204).send();
     });
 
@@ -596,6 +865,29 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       await competitions.archive({ competitionId: params.competitionId, actorAdminId: admin.id });
       return reply.status(204).send();
     });
+
+    app.patch("/api/v1/admin/competitions/:competitionId", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = competitionIdParamSchema.parse(request.params);
+      const body = competitionCreateSchema.parse(request.body);
+      if (!competitions.update) {
+        throw new AppError({ statusCode: 501, code: "COMPETITION_EDIT_UNAVAILABLE", message: "比賽公告編輯功能尚未啟用。" });
+      }
+      const result = await competitions.update({
+        competitionId: params.competitionId,
+        title: body.title,
+        category: body.category,
+        description: body.description,
+        startsAt: new Date(body.startsAt),
+        publish: body.publish,
+        actorAdminId: admin.id,
+        ...(body.location ? { location: body.location } : {}),
+        ...(body.registrationUrl ? { registrationUrl: body.registrationUrl } : {}),
+      });
+      return reply.send(serializeCompetition(result));
+    });
   }
 
   if (admin) {
@@ -609,7 +901,52 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     app.get("/api/v1/admin/dashboard", async (request) => {
       const actor = await requireUser(request, config, auth);
       requireAdmin(actor);
-      return admin.getDashboard();
+      return serializeAdminDashboard(await admin.getDashboard());
+    });
+
+    app.get("/api/v1/admin/dashboard/details", async (request) => {
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const query = adminDashboardDetailsQuerySchema.parse(request.query ?? {});
+      if (!admin.getDashboardDetails) {
+        throw new AppError({ statusCode: 501, code: "ADMIN_DETAILS_UNAVAILABLE", message: "管理明細功能尚未啟用。" });
+      }
+      return serializeAdminDashboardDetails(await admin.getDashboardDetails({ section: query.section }));
+    });
+
+    app.get("/api/v1/admin/court-sessions/:id/details", async (request) => {
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const params = idParamSchema.parse(request.params);
+      if (!admin.getSessionDetails) {
+        throw new AppError({ statusCode: 501, code: "ADMIN_DETAILS_UNAVAILABLE", message: "管理明細功能尚未啟用。" });
+      }
+      return serializeAdminSessionDetails(await admin.getSessionDetails(params.id));
+    });
+
+    app.get("/api/v1/admin/users/:userId/activity", async (request) => {
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const params = userIdParamSchema.parse(request.params);
+      if (!admin.getUserActivity) {
+        throw new AppError({ statusCode: 501, code: "ADMIN_DETAILS_UNAVAILABLE", message: "管理明細功能尚未啟用。" });
+      }
+      return serializeAdminUserActivity(await admin.getUserActivity(params.userId));
+    });
+
+    app.get("/api/v1/admin/audit-logs", async (request) => {
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const query = adminAuditLogQuerySchema.parse(request.query ?? {});
+      if (!admin.getAuditLogs) {
+        throw new AppError({ statusCode: 501, code: "ADMIN_DETAILS_UNAVAILABLE", message: "管理明細功能尚未啟用。" });
+      }
+      const filters = {
+        ...(query.entityType ? { entityType: query.entityType } : {}),
+        ...(query.entityId ? { entityId: query.entityId } : {}),
+        ...(query.limit ? { limit: query.limit } : {}),
+      };
+      return (await admin.getAuditLogs(filters)).map(serializeAdminAuditLog);
     });
 
     app.post("/api/v1/admin/users/:userId/role", async (request, reply) => {

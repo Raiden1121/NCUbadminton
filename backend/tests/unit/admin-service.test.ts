@@ -3,7 +3,7 @@ import { createAdminApplication } from "../../src/modules/admin/application/admi
 
 describe("admin role service", () => {
   it("delegates role changes with the acting admin identity", async () => {
-    let received: { actorAdminId: string; targetUserId: string; role: "MEMBER" | "ADMIN" } | undefined;
+    let received: { actorAdminId: string; targetUserId: string; role: "MEMBER" | "ADMIN" | "SUPER_ADMIN" } | undefined;
     const service = createAdminApplication({
       store: {
         changeRole: async (input) => { received = input; },
@@ -14,6 +14,9 @@ describe("admin role service", () => {
           reservations: { confirmed: 0, waitlisted: 0 },
           activePenalties: 0,
           pendingOutboxJobs: 0,
+          accounting: { income: 0, expense: 0, balance: 0, recentEntries: [] },
+          recentSessions: [],
+          recentCompetitions: [],
         }),
       },
     });

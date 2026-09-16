@@ -1,4 +1,5 @@
 import type { ReservationStatus } from "../application/reservation-service.js";
+import { effectiveMembership } from "../../membership/domain/graduation.js";
 
 export const ACTIVE_RESERVATION_STATUSES: readonly ReservationStatus[] = ["CONFIRMED", "WAITLISTED"];
 
@@ -25,9 +26,13 @@ export function frozenOrder(
 export function effectiveMembershipTier(input: {
   tier: "NORMAL" | "PREMIUM";
   premiumExpiresAt: Date | null;
+  expectedGraduationAt?: Date | null;
   now: Date;
 }): "NORMAL" | "PREMIUM" {
-  return input.tier === "PREMIUM" && input.premiumExpiresAt !== null && input.premiumExpiresAt > input.now
-    ? "PREMIUM"
-    : "NORMAL";
+  return effectiveMembership({
+    tier: input.tier,
+    premiumExpiresAt: input.premiumExpiresAt,
+    expectedGraduationAt: input.expectedGraduationAt ?? null,
+    now: input.now,
+  }).tier;
 }
