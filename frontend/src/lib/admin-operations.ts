@@ -4,7 +4,13 @@ export function toIsoDateTime(value: string): string {
   return new Date(value).toISOString();
 }
 
+export function toIsoDateHour(dateValue: string, hourValue: string): string {
+  const hour = hourValue.padStart(2, "0");
+  const date = new Date(`${dateValue}T${hour}:00:00`);
+  if (Number.isNaN(date.getTime())) throw new Error("請選擇有效的日期與整點時間。");
+  return date.toISOString();
+}
+
 export function formatAdminUserLabel(user: AdminUser): string {
-  const name = user.chineseName || user.displayName || user.portalIdentifier || "未命名會員";
-  return user.portalIdentifier && name !== user.portalIdentifier ? `${name}（${user.portalIdentifier}）` : name;
+  return user.chineseName || user.displayName || "未命名會員";
 }

@@ -13,3 +13,5 @@ __pycache__/
 .pulumi/
 *.pyc
 "*.local"
+
+process.md

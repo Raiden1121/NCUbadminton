@@ -13,6 +13,9 @@ import { NotificationsPage } from "./pages/NotificationsPage.js";
 import { AdminDashboardPage } from "./pages/AdminDashboardPage.js";
 import { CompetitionsPage } from "./pages/CompetitionsPage.js";
 import { AdminOperationsPage } from "./pages/AdminOperationsPage.js";
+import { CheckInPage } from "./pages/CheckInPage.js";
+import { isAdminRole } from "./lib/roles.js";
+import { getLandingPath } from "./lib/navigation.js";
 
 function ProtectedLayout() {
   const meQuery = useCurrentUser();
@@ -58,8 +61,15 @@ function AdminOnlyLayout() {
   const meQuery = useCurrentUser();
 
   if (meQuery.isPending) return <LoadingScreen />;
-  if (meQuery.data?.role !== "ADMIN") return <Navigate to="/" replace />;
+  if (!meQuery.data || !isAdminRole(meQuery.data.role)) return <Navigate to="/" replace />;
   return <Outlet />;
+}
+
+function RoleAwareLandingPage() {
+  const meQuery = useCurrentUser();
+  if (meQuery.isPending || !meQuery.data) return null;
+  const landingPath = getLandingPath(meQuery.data.role);
+  return landingPath === "/admin" ? <Navigate to="/admin" replace /> : <HomePage />;
 }
 
 function LoadingScreen() {
@@ -117,7 +127,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<ProtectedLayout />}>
-        <Route path="/" element={<HomePage />} />
+        <Route path="/" element={<RoleAwareLandingPage />} />
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/competitions" element={<CompetitionsPage />} />
         <Route path="/wallet" element={<WalletPage />} />
@@ -125,6 +135,7 @@ export default function App() {
         <Route element={<AdminOnlyLayout />}>
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/operations" element={<AdminOperationsPage />} />
+          <Route path="/admin/scan" element={<CheckInPage />} />
         </Route>
         <Route path="/profile" element={<ProfilePage />} />
       </Route>

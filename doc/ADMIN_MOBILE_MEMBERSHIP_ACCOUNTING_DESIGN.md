@@ -1,0 +1,107 @@
+# Admin、會員碼、記帳與手機導覽設計
+
+## 目標
+
+本次變更將 NCU MIS 羽球會員平台調整為手機優先的管理流程，並加入分級入會碼、Portal 畢業資格同步、現金記帳與 Admin QR 報到入口。
+
+## 已確認規則
+
+- 目前工作繼續在同一個 branch，保留未提交狀態。
+- NCU Portal 是唯一登入來源；平台不新增本地登入密碼。
+- 會員端的「會員密碼」改稱「入會碼」，避免與 Portal 密碼混淆。
+- 入會碼建立後 7 天內有效，且每組只能兌換一次。
+- 入會碼只在後端保存 hash，明碼只在產生成功回應與當次管理畫面顯示。
+- 113403537 是第一位 SUPER_ADMIN。
+- SUPER_ADMIN 可以產生 SUPER_ADMIN、ADMIN、高級會員入會碼。
+- ADMIN 只能產生高級會員入會碼。
+- 高級會員資格透過高級會員入會碼取得，不透過現金購買。
+- Premium 有效至 Portal 可判定的大學或碩士預計畢業日；畢業後有效資格回到 NORMAL。
+- 現金加值是增加會員 Token 餘額，不是購買 Premium 資格。
+- 買球、場租與其他社團支出只寫入現金帳，不扣會員 Token。
+- 管理記帳只整合在管理操作與管理總覽，不建立額外記帳頁。
+- 手機底部導覽不顯示比賽公告；會員端第一項是首頁。
+- Admin 手機底部導覽固定為管理總覽、管理操作、掃描 QR Code、個人資料。
+- Portal Identifier 只留在後端識別與管理搜尋流程，不呈現在前端畫面。
+
+## 權限模型
+
+UserRole 擴充為 MEMBER、ADMIN、SUPER_ADMIN。所有需要管理員的既有流程都接受 ADMIN 與 SUPER_ADMIN；只有 SUPER_ADMIN 可以：
+
+- 產生 ADMIN 或 SUPER_ADMIN 入會碼
+- 變更其他帳號的管理員角色
+- 執行涉及管理員授權的高風險操作
+
+ADMIN 可以產生高級會員入會碼與執行既有管理操作，但不能產生或授予管理員角色。
+
+## Portal 畢業資格
+
+Portal identity sync 時，從 academy-records 與 faculty-records 的可辨識畢業欄位解析 expectedGraduationAt，保存到既有 Membership 欄位。解析器支援 API 回傳的 ISO、斜線日期與民國年日期；無法辨識時保存 null，不阻止登入。
+
+有效 Premium 的截止日取會員資格與 Portal 預計畢業日的較早者。每次 Portal callback 與 GET /api/v1/me 都使用 effective membership 判定；畢業日已到時回傳 NORMAL。若會員沒有可辨識畢業日，仍可登入，但 Premium 入會碼兌換會回傳可理解的資料不足錯誤，不會無限延長資格。
+
+## 入會碼資料流
+
+現有 PremiumCode 表擴充 grant type：
+
+- PREMIUM_MEMBERSHIP
+- ADMIN_ROLE
+- SUPER_ADMIN_ROLE
+
+建立時由伺服器固定設定 expiresAt = createdAt + 7 days。兌換 transaction 會鎖定 code、確認 UNUSED 與未過期、鎖定使用者與 Membership，接著：
+
+- PREMIUM_MEMBERSHIP：將會員設為 Premium，截止日不超過 expectedGraduationAt。
+- ADMIN_ROLE：將 User role 設為 ADMIN。
+- SUPER_ADMIN_ROLE：將 User role 設為 SUPER_ADMIN。
+
+所有建立、兌換、撤銷與角色變更寫入 AuditLog。
+
+## 現金記帳
+
+新增現金帳模型，欄位包含方向、類型、金額、會員、項目、備註、發生時間、操作者與冪等鍵。
+
+- TOKEN_TOPUP：會員以現金向 Admin 加值，Wallet 與現金帳在同一 transaction 更新。
+- BALL_PURCHASE：買球支出，只寫現金帳。
+- COURT_RENTAL：場租支出，只寫現金帳。
+- OTHER_INCOME、OTHER_EXPENSE：其他現金收入／支出。
+
+每筆金額為正整數，方向由類型決定。Wallet top-up 仍建立不可變更的 WalletTransaction；所有記帳操作都有 AuditLog 與 idempotency 防重複。
+
+Admin dashboard 顯示本月收入、本月支出、本月結餘與最近記帳紀錄，並同時提供近期場次與最新公告。
+
+- 管理總覽只顯示未開始且狀態為 OPEN 的近期場次；待處理工作數仍可由 API 提供，但不在頁面顯示卡片。
+- 場次建立使用日期與整點時間；每面場地固定 8 人，預設建立 2 面場地時容量為 16 人。Admin 免費、Premium 每小時 NT$30、一般會員每小時 NT$60，預約會保存費用快照。
+
+## 手機優先 UI
+
+- Member mobile bar：首頁、場地預約、錢包、個人資料。
+- Admin mobile bar：管理總覽、管理操作、掃描 QR Code、個人資料。
+- 通知維持右上角鈴鐺入口。
+- 比賽公告保留首頁／桌面導覽入口，但不佔手機底部 bar。
+- Admin Operations 內含入會碼產生、場次、比賽、會員 Token 現金加值、現金支出與通知。
+- Profile 的會員資格區只對一般／Premium 會員顯示入會碼兌換輸入框；Admin／Super Admin 不顯示會員資格區。
+- QR 掃描頁使用手機相機並保留手動 token 輸入 fallback。
+- 點擊「準備掃描會員 QR」區塊即可啟動相機。
+- 通知頁支援全部已讀、全部刪除與單筆刪除。
+- 登入頁、品牌列與 favicon 使用 `frontend/public/badmin.png`。
+- 所有表單在 320px 至 430px 寬度採單欄，主要按鈕至少 44px 觸控高度，底部 bar 不遮擋內容。
+
+## API 變更
+
+- GET /api/v1/me 回傳 SUPER_ADMIN，並回傳有效畢業限制後的 membership。
+- POST /api/v1/membership/premium-codes/redeem 支援三種入會碼。
+- POST /api/v1/admin/premium-codes 接受 grant type，伺服器固定七日 expiry。
+- 新增 Admin 現金帳建立與列表／摘要 API。
+- 既有 Admin wallet top-up 加入現金帳 transaction。
+- 新增 Admin dashboard accounting、recent sessions、recent competitions view。
+- 新增 frontend QR check-in client 對接既有 POST /api/v1/admin/check-ins。
+
+## 驗收
+
+- 角色授權：SUPER_ADMIN、ADMIN、MEMBER 的產碼與管理路由權限正確。
+- 會員碼：七日 expiry、一次性兌換、重播與跨類型錯誤受阻。
+- 畢業：Portal sync 後 Premium 截止於畢業日，畢業後 NORMAL。
+- 記帳：Token 加值鎖定 wallet 且不可重複；買球／場租只入現金帳。
+- Admin dashboard 顯示近期場次、公告、隊費摘要。
+- mobile bar 符合兩種角色，無比賽公告底部項目。
+- QR 相機成功、權限拒絕與手動 fallback 都有可理解的狀態。
+- npm test、typecheck、build 與 Playwright mobile smoke test 通過。

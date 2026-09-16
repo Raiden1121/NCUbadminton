@@ -2,12 +2,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createAdminCompetition,
   createAdminCourtSession,
+  createAdminMembershipCodes,
+  archiveAdminCourtSession,
+  archiveAdminCompetition,
+  voidAdminCashEntry,
+  getAdminAccountingSummary,
+  getAdminDashboardDetails,
+  getAdminAuditLogs,
   createReservation,
   getAdminUsers,
   getCourtSessions,
   getMe,
   getPortalLoginUrl,
   logout,
+  markAllNotificationsRead,
+  deleteAllNotifications,
+  deleteNotification,
+  markNotificationRead,
   publishAdminNotification,
   topUpAdminWallet,
 } from "../src/lib/api-client.js";
@@ -74,7 +85,7 @@ describe("web API client", () => {
       endsAt: "2026-09-20T12:00:00.000Z",
       courtCount: 2,
       capacity: 8,
-      fee: 50,
+      pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 },
       status: "OPEN" as const,
     };
     const fetcher = vi.spyOn(globalThis, "fetch")
@@ -88,7 +99,7 @@ describe("web API client", () => {
         waitlistPosition: null,
         startsAt: session.startsAt,
         endsAt: session.endsAt,
-        fee: session.fee,
+        fee: 120,
         qrToken: "opaque-qr-token",
       }), { status: 201 }));
 
@@ -108,7 +119,6 @@ describe("web API client", () => {
       role: "MEMBER" as const,
       membershipTier: "NORMAL" as const,
       displayName: null,
-      portalIdentifier: "ray",
       chineseName: "陳宇睿",
       studentId: null,
       email: null,
@@ -119,10 +129,34 @@ describe("web API client", () => {
     expect(fetcher).toHaveBeenCalledWith("http://localhost:3000/api/v1/admin/users?search=ray", { credentials: "include" });
   });
 
+  it("loads admin dashboard details and audit logs", async () => {
+    const details = { section: "USERS", users: [], sessions: [], reservations: [], penalties: [] };
+    const auditLogs = [{
+      id: "audit-1",
+      action: "CASH_LEDGER_CREATE",
+      entityType: "CashLedgerEntry",
+      entityId: "entry-1",
+      actorAdminId: "user-1",
+      actorName: "陳宇睿",
+      before: null,
+      after: { amount: 300 },
+      requestId: null,
+      createdAt: "2026-09-16T00:00:00.000Z",
+    }];
+    const fetcher = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(details), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(auditLogs), { status: 200 }));
+
+    await expect(getAdminDashboardDetails("RESERVATIONS", "http://localhost:3000")).resolves.toEqual(details);
+    await expect(getAdminAuditLogs({ entityType: "CashLedgerEntry" }, "http://localhost:3000")).resolves.toEqual(auditLogs);
+    expect(fetcher).toHaveBeenNthCalledWith(1, "http://localhost:3000/api/v1/admin/dashboard/details?section=RESERVATIONS", { credentials: "include" });
+    expect(fetcher).toHaveBeenNthCalledWith(2, "http://localhost:3000/api/v1/admin/audit-logs?entityType=CashLedgerEntry", { credentials: "include" });
+  });
+
   it("creates an admin court session with CSRF protection", async () => {
     vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
-    const input = { startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T12:00:00.000Z", courtCount: 2, capacity: 8, fee: 50 };
-    const session = { id: "session-1", ...input, status: "OPEN" as const };
+    const input = { startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T12:00:00.000Z", courtCount: 2 };
+    const session = { id: "session-1", ...input, capacity: 16, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 }, status: "OPEN" as const };
     const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(session), { status: 201 }));
 
     await expect(createAdminCourtSession(input, "http://localhost:3000")).resolves.toEqual(session);
@@ -132,6 +166,26 @@ describe("web API client", () => {
       headers: { "X-CSRF-Token": "csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify(input),
     });
+  });
+
+  it("supports batch membership codes and audited admin corrections", async () => {
+    vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
+    const codes = [{ id: "code-1", code: "NCU-ONE", codePrefix: "NCU-ONE", grant: "PREMIUM_MEMBERSHIP" as const, expiresAt: "2026-09-23T00:00:00.000Z" }];
+    const entry = { id: "entry-1", kind: "BALL_PURCHASE" as const, direction: "EXPENSE" as const, amount: 300, userId: null, description: "買球", occurredAt: "2026-09-16T00:00:00.000Z", operatorAdminId: "admin-1", status: "ACTIVE" as const, voidedAt: null, voidedById: null, voidReason: null, replacementOfId: null };
+    const fetcher = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(codes), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(entry), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ income: 0, expense: 300, balance: -300, entries: [entry] }), { status: 200 }));
+
+    await expect(createAdminMembershipCodes({ grant: "PREMIUM_MEMBERSHIP", count: 1 }, "http://localhost:3000")).resolves.toEqual(codes);
+    await expect(voidAdminCashEntry("entry-1", "輸入錯誤", "http://localhost:3000")).resolves.toEqual(entry);
+    await expect(archiveAdminCourtSession("session-1", "http://localhost:3000")).resolves.toBeUndefined();
+    await expect(archiveAdminCompetition("competition-1", "http://localhost:3000")).resolves.toBeUndefined();
+    await expect(getAdminAccountingSummary("http://localhost:3000", { from: "2026-09-09T00:00:00.000Z", to: "2026-09-16T00:00:00.000Z" })).resolves.toMatchObject({ expense: 300 });
+    expect(fetcher).toHaveBeenNthCalledWith(1, "http://localhost:3000/api/v1/admin/premium-codes/batch", expect.objectContaining({ method: "POST" }));
+    expect(fetcher).toHaveBeenNthCalledWith(2, "http://localhost:3000/api/v1/admin/accounting/entries/entry-1/void", expect.objectContaining({ method: "POST" }));
   });
 
   it("creates an admin competition", async () => {
@@ -176,6 +230,34 @@ describe("web API client", () => {
       credentials: "include",
       headers: { "X-CSRF-Token": "csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify(input),
+    });
+  });
+
+  it("supports notification read-all and per-user deletion actions", async () => {
+    vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
+    const fetcher = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await markAllNotificationsRead("http://localhost:3000");
+    await deleteNotification("notification-1", "http://localhost:3000");
+    await deleteAllNotifications("http://localhost:3000");
+
+    expect(fetcher).toHaveBeenNthCalledWith(1, "http://localhost:3000/api/v1/notifications/read-all", {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": "csrf-token" },
+    });
+    expect(fetcher).toHaveBeenNthCalledWith(2, "http://localhost:3000/api/v1/notifications/notification-1", {
+      method: "DELETE",
+      credentials: "include",
+      headers: { "X-CSRF-Token": "csrf-token" },
+    });
+    expect(fetcher).toHaveBeenNthCalledWith(3, "http://localhost:3000/api/v1/notifications", {
+      method: "DELETE",
+      credentials: "include",
+      headers: { "X-CSRF-Token": "csrf-token" },
     });
   });
 });

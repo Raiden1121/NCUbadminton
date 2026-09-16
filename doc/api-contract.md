@@ -38,7 +38,10 @@
 | DELETE | `/api/v1/admin/court-sessions/:id/participation` | Admin session | yes | admin participation cancelled |
 | GET | `/api/v1/wallet` | session | no | balance + immutable ledger page |
 | GET | `/api/v1/notifications` | session | no | in-app notifications |
+| POST | `/api/v1/notifications/read-all` | session | yes | mark all current-user notifications read |
 | POST | `/api/v1/notifications/:notificationId/read` | session | yes | 204 |
+| DELETE | `/api/v1/notifications/:notificationId` | session | yes | delete one current-user notification |
+| DELETE | `/api/v1/notifications` | session | yes | delete all current-user notifications |
 | GET | `/api/v1/competitions` | public | no | published competitions |
 | POST | `/api/v1/me/avatar/upload-url` | session | yes | short-lived signed upload URL |
 
@@ -57,11 +60,20 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 | POST | `/api/v1/admin/court-sessions/:id/cancel` | cancel session + outbox job |
 | POST | `/api/v1/admin/check-ins` | partial QR check-in + payment |
 | POST | `/api/v1/admin/wallets/:userId/topup` | cash top-up + immutable ledger |
+| GET | `/api/v1/admin/accounting/summary` | current/ranged cash income, expense and balance |
+| GET | `/api/v1/admin/accounting/entries` | current/ranged cash ledger entries |
+| POST | `/api/v1/admin/accounting/entries` | record Token top-up, ball purchase, court rental or other cash entry |
 | POST | `/api/v1/admin/notifications` | audience notification + outbox |
 | POST | `/api/v1/admin/competitions` | create/publish competition |
 | POST | `/api/v1/admin/competitions/:competitionId/archive` | archive competition |
 | POST | `/api/v1/admin/competitions/:competitionId/attachment-upload-url` | signed upload URL |
 | GET | `/api/v1/admin/dashboard` | aggregate operational counts |
+
+`/api/v1/me` 與 `/api/v1/membership` 的 membership 會包含可為 null 的 `expectedGraduationAt`。Premium 的有效資格取資料庫資格到期日與 Portal 預計畢業日較早者；畢業後回到 `NORMAL`。
+
+場次建立只接受開始／結束時間與場地數，且時間必須是整點。每面場地固定 8 人；例如建立 2 面場地時，API 回傳容量為 16 人。預約費用依建立場次時的固定規則計算並寫入 reservation snapshot：Admin 免費、Premium 每小時 NT$30、一般會員每小時 NT$60。場次 response 會回傳 `pricing.normalHourlyFee` 與 `pricing.premiumHourlyFee`，不接受前端自行設定容量或場地費用。
+
+現金記帳規則：`TOKEN_TOPUP` 是會員交現金給 Admin 後增加 Token，並在同一 transaction 寫入錢包 ledger 與現金收入；`BALL_PURCHASE`、`COURT_RENTAL`、`OTHER_EXPENSE` 只寫現金支出，不改會員 Token。財務與報到寫入使用 `Idempotency-Key` 防止重試重複入帳。
 
 ## Internal jobs
 

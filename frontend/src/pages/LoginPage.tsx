@@ -22,7 +22,7 @@ export function LoginPage() {
 
       <section className="login-panel">
         <div className="login-panel-inner">
-          <div className="login-logo" aria-hidden="true">N</div>
+          <div className="login-logo"><img src="/badmin.png" alt="NCU MIS 羽球社 Logo" /></div>
           <span className="eyebrow">MEMBER PORTAL</span>
           <h2>歡迎回來</h2>
           <p className="login-description">使用中央大學 Portal 帳號登入會員平台。</p>

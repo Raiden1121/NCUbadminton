@@ -182,7 +182,7 @@ const competitionCreateSchema = z.object({
 const competitionIdParamSchema = z.object({ competitionId: z.string().min(1).max(100) });
 const userIdParamSchema = z.object({ userId: z.string().min(1).max(100) });
 const adminUserQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
-const adminDashboardDetailsQuerySchema = z.object({ section: z.enum(["USERS", "RESERVATIONS", "PENALTIES"]) });
+const adminDashboardDetailsQuerySchema = z.object({ section: z.enum(["USERS", "SESSIONS", "RESERVATIONS", "PENALTIES"]) });
 const adminAuditLogQuerySchema = z.object({
   entityType: z.string().trim().max(100).optional(),
   entityId: z.string().trim().max(100).optional(),

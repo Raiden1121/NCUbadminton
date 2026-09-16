@@ -264,7 +264,15 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
         orderBy: { startsAt: "asc" },
         take: 200,
       });
-      const sessions: AdminSessionSummaryView[] = rows.map((row) => ({ id: row.id, startsAt: row.startsAt, endsAt: row.endsAt, courtCount: row.courtCount, capacity: row.capacity, status: row.status }));
+      const sessions: AdminSessionSummaryView[] = rows.map((row) => ({
+        id: row.id,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+        courtCount: row.courtCount,
+        capacity: row.capacity,
+        pricing: COURT_SESSION_PRICING,
+        status: row.status,
+      }));
       return { section: input.section, users: [], sessions, reservations: [], penalties: [] };
     }
 

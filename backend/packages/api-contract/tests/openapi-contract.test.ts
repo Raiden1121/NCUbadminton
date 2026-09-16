@@ -9,6 +9,16 @@ describe("OpenAPI contract", () => {
     expect(openApiDocument.paths["/api/v1/me/avatar/upload-url"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/accounting/summary"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/accounting/entries"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/premium-codes/batch"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/accounting/entries/{entryId}/void"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/accounting/entries/{entryId}/correct"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/court-sessions/{id}"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/competitions/{competitionId}"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/dashboard/details"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/court-sessions/{id}/details"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/users/{userId}/activity"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/audit-logs"]).toBeDefined();
+    expect(openApiDocument.paths["/internal/jobs/cleanup"]).toBeDefined();
   });
 
   it("keeps response schemas aligned with the Zod-facing fields", () => {
@@ -24,5 +34,10 @@ describe("OpenAPI contract", () => {
     expect(schemas.PremiumCode.properties.grant.enum).toEqual(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]);
     expect(schemas.AdminDashboard.required).toEqual(expect.arrayContaining(["accounting", "recentSessions", "recentCompetitions"]));
     expect(schemas.CashSummary.properties.entries).toBeDefined();
+    expect(schemas.CashLedgerEntry.required).toEqual(expect.arrayContaining(["status", "voidedAt", "voidedById", "voidReason", "replacementOfId"]));
+    expect(schemas.AdminDashboardDetails.properties.sessions).toBeDefined();
+    expect(schemas.AdminSessionDetails.properties.payments).toBeDefined();
+    expect(schemas.AdminUserActivity.properties.walletTransactions).toBeDefined();
+    expect(schemas.AdminAuditLog.properties.before).toBeDefined();
   });
 });

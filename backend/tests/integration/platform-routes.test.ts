@@ -310,11 +310,13 @@ describe("wallet and notification API", () => {
     app = await buildApp({ config, auth: auth("ADMIN"), admin: detailAdmin });
 
     const details = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard/details?section=RESERVATIONS", headers: { cookie: "ncu_mis_session=session" } });
+    const sessionDetails = await app.inject({ method: "GET", url: "/api/v1/admin/dashboard/details?section=SESSIONS", headers: { cookie: "ncu_mis_session=session" } });
     const auditLogs = await app.inject({ method: "GET", url: "/api/v1/admin/audit-logs?entityType=CashLedgerEntry", headers: { cookie: "ncu_mis_session=session" } });
 
     expect(details.statusCode).toBe(200);
     expect(details.json().reservations[0]).toMatchObject({ id: "reservation-1", userName: "陳宇睿", fee: 120 });
     expect(details.json().reservations[0].startsAt).toBe("2026-09-20T10:00:00.000Z");
+    expect(sessionDetails.statusCode).toBe(200);
     expect(auditLogs.statusCode).toBe(200);
     expect(auditLogs.json()[0]).toMatchObject({ action: "CASH_LEDGER_CREATE", after: { amount: 300 } });
   });

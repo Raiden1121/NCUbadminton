@@ -74,9 +74,10 @@ npm run dev:web
 3. Portal 回到 `/api/v1/auth/portal/callback?code=...&state=...`。
 4. 後端以 Basic Auth 呼叫 token endpoint，再以 Bearer access token 呼叫 user info endpoint。
 5. 只擷取 `id`、`identifier`、`chineseName`、`studentId`、`academyRecords`、`facultyRecords`、`email`；選填資料缺少時保存 `null`。完整 raw Portal payload、access token、secret 不落庫也不寫入 log。
-6. 依 `(provider, portalId)` upsert `users`、`portal_identities`、`memberships` 與 wallet。首次登入建立 `MEMBER + NORMAL`，既有帳號保留原角色與會員級別，只同步 Portal 欄位。
-7. 建立最長 24 小時的 opaque session，資料庫只保存 token hash 與 CSRF token hash，瀏覽器收到 HttpOnly session cookie 與可讀 CSRF cookie。
-8. callback redirect 回 `FRONTEND_URL/`；React 以 `GET /api/v1/me` 取得目前會員，不讀 localStorage JWT。
+6. 從 `academy-records`／`faculty-records` 的可辨識畢業日期同步 `expectedGraduationAt`；支援 ISO、斜線與民國年日期。缺少或互相矛盾時保存 `null`，不阻止登入。
+7. 依 `(provider, portalId)` upsert `users`、`portal_identities`、`memberships` 與 wallet。首次登入建立 `MEMBER + NORMAL`，既有帳號保留原角色與會員級別，只同步 Portal 欄位。
+8. 建立最長 24 小時的 opaque session，資料庫只保存 token hash 與 CSRF token hash，瀏覽器收到 HttpOnly session cookie 與可讀 CSRF cookie。
+9. callback redirect 回 `FRONTEND_URL/`；React 以 `GET /api/v1/me` 取得目前會員，不讀 localStorage JWT。
 
 ## Session 與 unsafe request
 
@@ -97,7 +98,11 @@ npm run dev:web
 | POST | `/api/v1/auth/logout` | CSRF protected、撤銷 session |
 | GET | `/api/v1/me` | 目前登入會員 |
 | GET | `/api/v1/membership` | 會員資格 |
-| POST | `/api/v1/membership/premium-codes/redeem` | 一次性 Premium code 兌換 |
+| POST | `/api/v1/membership/premium-codes/redeem` | 一次性入會碼兌換（Premium／Admin／Super Admin） |
+
+入會碼不是 Portal 密碼。Admin 在管理操作產生入會碼時，伺服器只保存 hash；明碼只在產生成功的回應中顯示。每組入會碼建立後固定 7 天有效且只能兌換一次。`SUPER_ADMIN` 可產生 Premium、ADMIN、SUPER_ADMIN 三種入會碼；`ADMIN` 只能產生 Premium 入會碼。
+
+Premium 入會碼兌換後，資格有效期限不超過 Portal 提供的大學／碩士預計畢業日；已畢業或沒有可辨識畢業日期時，前者回到一般會員，後者拒絕啟用 Premium 但仍允許 Portal 登入。
 
 其他 domain API 列在 [api-contract.md](api-contract.md)。
 
@@ -116,7 +121,7 @@ curl -i http://localhost:3000/api/v1/me
 
 尚未設定 Portal Client 時，`/api/v1/auth/portal` 會以 `PORTAL_CONFIG_MISSING` 回應；這不是 OAuth provider failure。設定 local client 後，再用真實瀏覽器完成一次 redirect、callback、`/api/v1/me`、logout 流程。不要在 issue、log 或截圖中分享 callback query、Client Secret、session cookie 或 access token。
 
-一次性 bootstrap Admin：
+一次性 bootstrap SUPER_ADMIN：
 
 ```bash
 BOOTSTRAP_ADMIN_IDENTIFIER=your-portal-identifier \
@@ -124,4 +129,4 @@ DATABASE_URL=postgresql://badminton:badminton@localhost:5434/badminton?schema=pu
 npm --workspace backend run admin:bootstrap
 ```
 
-bootstrap 只接受已完成至少一次 Portal 登入的 local identity；使用後移除 bootstrap 環境變數。後續角色變更只能由既有 Admin API 執行，並寫入 `audit_logs`。
+bootstrap 只接受已完成至少一次 Portal 登入的 local identity；使用後移除 bootstrap 環境變數。後續管理員角色調整只能由既有 `SUPER_ADMIN` 執行，並寫入 `audit_logs`。

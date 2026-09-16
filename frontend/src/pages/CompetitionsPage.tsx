@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Trophy } from "lucide-react";
 import { ApiClientError, listCompetitions } from "../lib/api-client.js";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
@@ -32,7 +33,7 @@ export function CompetitionsPage() {
       {competitionsQuery.isError && <div className="inline-error" role="alert">{errorMessage(competitionsQuery.error)} <button className="text-button" type="button" onClick={() => void competitionsQuery.refetch()}>重新載入</button></div>}
       {competitionsQuery.isSuccess && competitionsQuery.data.length === 0 && (
         <div className="panel empty-state compact-empty">
-          <span className="empty-icon" aria-hidden="true">✦</span>
+          <span className="empty-icon" aria-hidden="true"><Trophy size={24} /></span>
           <strong>目前沒有已發布的比賽</strong>
           <p>管理員發布賽事後會顯示在這裡。</p>
         </div>

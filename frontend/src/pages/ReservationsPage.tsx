@@ -16,6 +16,10 @@ function formatSessionTime(session: CourtSession): string {
   return `${dateFormatter.format(new Date(session.startsAt))} · ${timeFormatter.format(new Date(session.startsAt))}–${timeFormatter.format(new Date(session.endsAt))}`;
 }
 
+function formatReservationTime(reservation: Reservation): string {
+  return `${dateFormatter.format(new Date(reservation.startsAt))} · ${timeFormatter.format(new Date(reservation.startsAt))}–${timeFormatter.format(new Date(reservation.endsAt))}`;
+}
+
 function formatFee(fee: number): string {
   return fee === 0 ? "免費" : `NT$ ${fee}`;
 }
@@ -95,15 +99,7 @@ export function ReservationsPage() {
             {activeReservations.map((reservation) => (
               <div className="my-reservation-item" key={reservation.id}>
                 <div>
-                  <strong>{formatSessionTime({
-                    id: reservation.courtSessionId,
-                    startsAt: reservation.startsAt,
-                    endsAt: reservation.endsAt,
-                    courtCount: 1,
-                    capacity: 1,
-                    fee: reservation.fee,
-                    status: "OPEN",
-                  })}</strong>
+                  <strong>{formatReservationTime(reservation)}</strong>
                   <span>{reservationStatusLabel(reservation)} · {formatFee(reservation.fee)}</span>
                 </div>
                 <button
@@ -139,7 +135,7 @@ export function ReservationsPage() {
                 <article className="session-card" key={session.id}>
                   <div className="session-card-top"><span className="session-date">{formatSessionTime(session)}</span><span className="open-badge">開放中</span></div>
                   <h4>{session.courtCount} 面場地</h4>
-                  <div className="session-meta"><span>名額 {session.capacity} 人</span><span>{formatFee(session.fee)}</span></div>
+                  <div className="session-meta"><span>名額 {session.capacity} 人</span><span>一般 NT$ {session.pricing.normalHourlyFee}／小時 · Premium NT$ {session.pricing.premiumHourlyFee}／小時</span></div>
                   <button
                     className={`button ${reservation ? "button-secondary" : "button-primary"} button-wide`}
                     type="button"

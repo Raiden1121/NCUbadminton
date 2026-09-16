@@ -72,6 +72,7 @@ export interface AdminSessionSummaryView {
   endsAt: Date;
   courtCount: number;
   capacity: number;
+  pricing: CourtSessionPricing;
   status: "OPEN" | "CANCELLED";
 }
 

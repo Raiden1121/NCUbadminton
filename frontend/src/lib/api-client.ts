@@ -1,6 +1,10 @@
 import {
   apiErrorSchema,
   adminDashboardSchema,
+  adminDashboardDetailsSchema,
+  adminAuditLogsSchema,
+  adminSessionDetailsSchema,
+  adminUserActivitySchema,
   adminUsersSchema,
   competitionSchema,
   courtSessionSchema,
@@ -15,9 +19,25 @@ import {
   type Reservation,
   type WalletResponse,
   type AdminDashboard,
+  type AdminDashboardDetails,
+  type AdminAuditLog,
+  type AdminSessionDetails,
+  type AdminUserActivity,
   type AdminUser,
   notificationPublishResultSchema,
   type NotificationPublishResult,
+  membershipCodeResponseSchema,
+  membershipCodeResponsesSchema,
+  membershipSummarySchema,
+  cashLedgerEntrySchema,
+  cashSummarySchema,
+  checkInResponseSchema,
+  type MembershipCodeResponse,
+  type MembershipCodeResponses,
+  type MembershipCodeGrant,
+  type CashLedgerEntry,
+  type CashSummary,
+  type CheckInResponse,
 } from "@ncu-mis-badminton/api-contract";
 import { z } from "zod";
 
@@ -124,6 +144,18 @@ async function sendJson<T>(url: string, schema: z.ZodType<T>, init: RequestInit)
   return schema.parse(await response.json());
 }
 
+async function sendNoContent(url: string, init: RequestInit): Promise<void> {
+  const response = await fetch(url, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...csrfHeaders(),
+      ...(init.headers ?? {}),
+    },
+  });
+  if (!response.ok) throw await toApiError(response);
+}
+
 export async function getCourtSessions(
   baseUrl = configuredBaseUrl(),
   range: { from?: string; to?: string } = {},
@@ -178,17 +210,40 @@ export async function getWallet(baseUrl = configuredBaseUrl()): Promise<WalletRe
   return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/wallet`, walletResponseSchema);
 }
 
+export async function redeemMembershipCode(code: string, baseUrl = configuredBaseUrl()): Promise<z.infer<typeof membershipSummarySchema>> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/membership/premium-codes/redeem`, membershipSummarySchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+}
+
 export async function getNotifications(baseUrl = configuredBaseUrl()): Promise<Notification[]> {
   return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/notifications`, z.array(notificationSchema));
 }
 
-export async function markNotificationRead(notificationId: string): Promise<void> {
-  const response = await fetch(`${configuredBaseUrl()}/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
+export async function markNotificationRead(notificationId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/notifications/${encodeURIComponent(notificationId)}/read`, {
     method: "POST",
-    credentials: "include",
-    headers: csrfHeaders(),
   });
-  if (!response.ok) throw await toApiError(response);
+}
+
+export async function markAllNotificationsRead(baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/notifications/read-all`, {
+    method: "POST",
+  });
+}
+
+export async function deleteNotification(notificationId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/notifications/${encodeURIComponent(notificationId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function deleteAllNotifications(baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/notifications`, {
+    method: "DELETE",
+  });
 }
 
 export async function listCompetitions(baseUrl = configuredBaseUrl()): Promise<Competition[]> {
@@ -206,12 +261,51 @@ export async function getAdminUsers(search = "", baseUrl = configuredBaseUrl()):
   return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/users${query ? `?${query}` : ""}`, adminUsersSchema);
 }
 
+export async function getAdminDashboardDetails(section: "USERS" | "SESSIONS" | "RESERVATIONS" | "PENALTIES", baseUrl = configuredBaseUrl()): Promise<AdminDashboardDetails> {
+  const params = new URLSearchParams({ section });
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/dashboard/details?${params.toString()}`, adminDashboardDetailsSchema);
+}
+
+export async function getAdminSessionDetails(sessionId: string, baseUrl = configuredBaseUrl()): Promise<AdminSessionDetails> {
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions/${encodeURIComponent(sessionId)}/details`, adminSessionDetailsSchema);
+}
+
+export async function getAdminUserActivity(userId: string, baseUrl = configuredBaseUrl()): Promise<AdminUserActivity> {
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/users/${encodeURIComponent(userId)}/activity`, adminUserActivitySchema);
+}
+
+export async function getAdminAuditLogs(
+  filters: { entityType?: string; entityId?: string; limit?: number } = {},
+  baseUrl = configuredBaseUrl(),
+): Promise<AdminAuditLog[]> {
+  const params = new URLSearchParams();
+  if (filters.entityType) params.set("entityType", filters.entityType);
+  if (filters.entityId) params.set("entityId", filters.entityId);
+  if (filters.limit) params.set("limit", String(filters.limit));
+  const query = params.toString();
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/audit-logs${query ? `?${query}` : ""}`, adminAuditLogsSchema);
+}
+
+export async function createAdminMembershipCode(input: { grant: MembershipCodeGrant }, baseUrl = configuredBaseUrl()): Promise<MembershipCodeResponse> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/premium-codes`, membershipCodeResponseSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createAdminMembershipCodes(input: { grant: MembershipCodeGrant; count: number }, baseUrl = configuredBaseUrl()): Promise<MembershipCodeResponses> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/premium-codes/batch`, membershipCodeResponsesSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 export interface AdminCourtSessionInput {
   startsAt: string;
   endsAt: string;
   courtCount: number;
-  capacity: number;
-  fee: number;
 }
 
 export async function createAdminCourtSession(input: AdminCourtSessionInput, baseUrl = configuredBaseUrl()): Promise<CourtSession> {
@@ -219,6 +313,22 @@ export async function createAdminCourtSession(input: AdminCourtSessionInput, bas
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export async function updateAdminCourtSession(sessionId: string, input: AdminCourtSessionInput, baseUrl = configuredBaseUrl()): Promise<CourtSession> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions/${encodeURIComponent(sessionId)}`, courtSessionSchema, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function archiveAdminCourtSession(sessionId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/court-sessions/${encodeURIComponent(sessionId)}/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: "管理員封存場次" }),
   });
 }
 
@@ -240,6 +350,18 @@ export async function createAdminCompetition(input: AdminCompetitionInput, baseU
   });
 }
 
+export async function updateAdminCompetition(competitionId: string, input: AdminCompetitionInput, baseUrl = configuredBaseUrl()): Promise<Competition> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/competitions/${encodeURIComponent(competitionId)}`, competitionSchema, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function archiveAdminCompetition(competitionId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/competitions/${encodeURIComponent(competitionId)}/archive`, { method: "POST" });
+}
+
 export interface AdminWalletTopUpInput {
   amount: number;
   reason?: string;
@@ -247,6 +369,65 @@ export interface AdminWalletTopUpInput {
 
 export async function topUpAdminWallet(userId: string, input: AdminWalletTopUpInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<WalletResponse> {
   return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/${encodeURIComponent(userId)}/topup`, walletResponseSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export type AdminCashLedgerKind = "TOKEN_TOPUP" | "BALL_PURCHASE" | "COURT_RENTAL" | "OTHER_INCOME" | "OTHER_EXPENSE";
+
+export interface AdminCashEntryInput {
+  kind: AdminCashLedgerKind;
+  amount: number;
+  userId?: string;
+  description?: string;
+  occurredAt?: string;
+}
+
+export async function recordAdminCashEntry(input: AdminCashEntryInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<CashLedgerEntry> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/accounting/entries`, cashLedgerEntrySchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function voidAdminCashEntry(entryId: string, reason: string, baseUrl = configuredBaseUrl()): Promise<CashLedgerEntry> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/accounting/entries/${encodeURIComponent(entryId)}/void`, cashLedgerEntrySchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export interface AdminCashCorrectionInput extends AdminCashEntryInput {
+  reason: string;
+}
+
+export async function correctAdminCashEntry(entryId: string, input: AdminCashCorrectionInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<CashLedgerEntry> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/accounting/entries/${encodeURIComponent(entryId)}/correct`, cashLedgerEntrySchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getAdminAccountingSummary(baseUrl = configuredBaseUrl(), range: { from?: string; to?: string } = {}): Promise<CashSummary> {
+  const params = new URLSearchParams();
+  if (range.from) params.set("from", range.from);
+  if (range.to) params.set("to", range.to);
+  const query = params.toString();
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/accounting/summary${query ? `?${query}` : ""}`, cashSummarySchema);
+}
+
+export interface AdminCheckInInput {
+  qrToken: string;
+  reservationIds?: string[];
+}
+
+export async function checkInByQr(input: AdminCheckInInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<CheckInResponse> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/check-ins`, checkInResponseSchema, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
     body: JSON.stringify(input),
