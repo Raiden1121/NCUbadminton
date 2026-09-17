@@ -99,7 +99,7 @@ try {
     throw new Error("Two-hour session was not split into two one-hour sessions");
   }
   sessionIds = createdSessions.map((session) => session.id);
-  const booked = await reservations.reserve({ userId: memberId, courtSessionId: sessionIds[0]! });
+  const booked = await reservations.reserve({ userId: memberId, courtSessionId: sessionIds[0]!, paymentPreference: "TOKEN" });
   await reservations.joinAdminParticipation({ courtSessionId: sessionIds[0]!, adminUserId: adminId });
   await reservations.cancelAdminParticipation({ courtSessionId: sessionIds[0]!, adminUserId: adminId });
 

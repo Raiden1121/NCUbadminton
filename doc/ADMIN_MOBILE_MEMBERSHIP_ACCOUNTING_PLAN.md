@@ -72,7 +72,7 @@ Expected: PASS after Prisma client generation.
 
 ---
 
-### Task 2: Sync Portal graduation and effective Premium membership
+### Task 2: Sync Portal academic metadata and effective Premium membership
 
 Files:
 - Create: backend/src/modules/membership/domain/graduation.ts
@@ -91,7 +91,7 @@ Interfaces:
 
 - [ ] Step 1: Write failing date/parser tests
 
-Cover ISO date, slash date, ROC date, missing fields, invalid date, graduation cutoff, and graduated user returning NORMAL.
+Cover ISO date, slash date, ROC date, missing fields, invalid date, and Premium remaining active without a Portal graduation date.
 
 - [ ] Step 2: Run tests to verify failure
 
@@ -102,9 +102,9 @@ Expected: FAIL because the parser and effective membership helper are absent.
 
 Parse only supported date-shaped values from academy/faculty records; preserve existing selected records and return null for missing or ambiguous values. Do not block Portal login.
 
-- [ ] Step 4: Persist and apply graduation cutoff
+- [ ] Step 4: Persist compatibility metadata without applying a graduation cutoff
 
-Write expectedGraduationAt during create/sync, clear expired Premium state during sync, and use effective membership for /me, reservation ranking and notification audience.
+Write expectedGraduationAt during create/sync for compatibility, keep Premium active based on the Portal-authenticated account, and use effective membership for /me, reservation ranking and notification audience.
 
 - [ ] Step 5: Run targeted membership tests
 
@@ -135,7 +135,7 @@ Interfaces:
 
 - [ ] Step 1: Write failing code tests
 
-Cover fixed createdAt + 7 days, expired code, replay, revoke, Premium grant capped by graduation, ADMIN grant, SUPER_ADMIN grant, and creator authorization.
+Cover fixed createdAt + 7 days, expired code, replay, revoke, Premium grant without a graduation-date prerequisite, ADMIN grant, SUPER_ADMIN grant, and creator authorization.
 
 - [ ] Step 2: Run targeted tests to verify failure
 
@@ -177,11 +177,12 @@ Files:
 - Test: backend/tests/unit/accounting.test.ts, backend/tests/unit/wallet-ledger.test.ts, backend/tests/integration/platform-routes.test.ts
 
 Interfaces:
-- CashLedgerKind = TOKEN_TOPUP | BALL_PURCHASE | COURT_RENTAL | OTHER_INCOME | OTHER_EXPENSE
+- CashLedgerKind = TOKEN_TOPUP | TOKEN_REFUND | BALL_PURCHASE | COURT_RENTAL | OTHER_INCOME | OTHER_EXPENSE
 - CashLedgerEntryView = { id; kind; direction; amount; userId; description; occurredAt; operatorAdminId }
 - recordCashEntry(input: { kind; amount; userId?; description; occurredAt?; operatorAdminId; idempotencyKey }): Promise<CashLedgerEntryView>
 - getCashSummary(input: { from; to }): Promise<{ income; expense; balance; entries }>
 - topUp creates WalletTransaction and TOKEN_TOPUP CashLedgerEntry in one transaction.
+- refundMany locks selected wallets, rejects insufficient balance, and creates a negative WalletTransaction plus TOKEN_REFUND CashLedgerEntry and AuditLog in one transaction; a batch failure rolls back all members.
 
 - [ ] Step 1: Write failing accounting tests
 
@@ -324,7 +325,7 @@ Keep desktop competition access and notification bell; use a separate mobile arr
 
 - [ ] Step 3: Add member code redemption UI
 
-Put an 入會碼 input and submit state under Profile membership section. On success invalidate me and membership queries; show expiry or graduation-limited status.
+Put an 入會碼 input and submit state under Profile membership section. On success invalidate me and membership queries; show the Portal-based membership status.
 
 - [ ] Step 4: Add Admin code generator
 
@@ -367,7 +368,7 @@ Use SUPER_ADMIN where the fixture represents an elevated operator and exercise c
 
 - [ ] Step 2: Update operating documentation
 
-Document the role matrix, seven-day code expiry, graduation behavior, cash accounting semantics, Admin mobile routes, QR fallback, and commands to migrate/test.
+Document the role matrix, seven-day code expiry, Portal-based Premium boundary, cash accounting semantics, Admin mobile routes, QR fallback, and commands to migrate/test.
 
 - [ ] Step 3: Run the full test suite
 

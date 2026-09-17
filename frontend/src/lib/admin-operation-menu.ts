@@ -1,7 +1,7 @@
 export const ADMIN_OPERATION_TABS = [
   { id: "membership-code", label: "產生入會碼" },
   { id: "court-session", label: "新增場次" },
-  { id: "token-topup", label: "會員 Token 加值" },
+  { id: "token-topup", label: "會員 Token" },
   { id: "cash-accounting", label: "管理記帳" },
   { id: "competition", label: "新增比賽公告" },
   { id: "notification", label: "發布社團通知" },

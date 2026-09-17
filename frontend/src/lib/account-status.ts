@@ -9,13 +9,13 @@ export interface AccountStatus {
 
 export function getAccountStatus(me: Pick<MeResponse, "role" | "membership">): AccountStatus {
   if (me.membership.tier === "PREMIUM") {
-    const expiry = me.membership.expiresAt
-      ? new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))
-      : "未設定到期日";
+    const detail = me.membership.expiresAt
+      ? `有效至 ${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))}`
+      : "依 Portal 會員資格有效";
     return {
       roleLabel: isAdminRole(me.role) ? (me.role === "SUPER_ADMIN" ? "最高管理員" : "管理員") : "會員",
       membershipLabel: "Premium 會員",
-      membershipDetail: `有效至 ${expiry}`,
+      membershipDetail: detail,
     };
   }
   return {

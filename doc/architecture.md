@@ -29,7 +29,7 @@ Firebase Hosting serves the SPA and rewrites `/api/**` to Cloud Run so productio
 | --- | --- | --- |
 | Auth / Identity | Portal OAuth, state, identity sync, sessions, CSRF | ranking or payment decisions |
 | User / Admin | role changes, bootstrap, audit actor | Portal password or raw payload |
-| Membership | NORMAL/PREMIUM, graduation expiry, code redemption | reservation ordering |
+| Membership | NORMAL/PREMIUM, Portal account boundary, code redemption | reservation ordering |
 | Reservations | sessions, groups, reservations, capacity | payment settlement |
 | Ranking | pure candidate ordering and frozen order | HTTP and SQL |
 | Violations | late cancel, no-show, rolling count, penalty | UI warning copy |

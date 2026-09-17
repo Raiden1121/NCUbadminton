@@ -70,7 +70,7 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
     }));
   }
 
-  async redeem(input: { codeHash: string; userId: string; now: Date }): Promise<{ premiumExpiresAt: Date; membershipTier: "NORMAL" | "PREMIUM"; expectedGraduationAt: Date | null }> {
+  async redeem(input: { codeHash: string; userId: string; now: Date }): Promise<{ premiumExpiresAt: Date | null; membershipTier: "NORMAL" | "PREMIUM"; expectedGraduationAt: Date | null }> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "PremiumCode" WHERE "codeHash" = ${input.codeHash} FOR UPDATE`);
       const code = await tx.premiumCode.findUnique({ where: { codeHash: input.codeHash } });
@@ -91,22 +91,14 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
         throw new AppError({ statusCode: 404, code: "MEMBERSHIP_NOT_FOUND", message: "找不到會員資格。" });
       }
 
-      let premiumStartedAt = membership.premiumExpiresAt && membership.premiumExpiresAt > input.now
-        ? membership.premiumExpiresAt
-        : input.now;
+      const premiumStartedAt = input.now;
       let premiumExpiresAt = membership.premiumExpiresAt;
       let nextRole = owner.role;
       if (code.grant === "PREMIUM_MEMBERSHIP") {
-        if (!membership.expectedGraduationAt) {
-          throw new AppError({ statusCode: 409, code: "PREMIUM_GRADUATION_UNAVAILABLE", message: "Portal 尚未提供可辨識的畢業日期，暫時無法啟用高級會員。" });
-        }
-        if (membership.expectedGraduationAt <= input.now) {
-          throw new AppError({ statusCode: 409, code: "MEMBERSHIP_GRADUATED", message: "Portal 顯示會員已畢業，無法啟用高級會員。" });
-        }
-        if (membership.premiumExpiresAt && membership.premiumExpiresAt >= membership.expectedGraduationAt && membership.tier === "PREMIUM") {
+        if (membership.tier === "PREMIUM") {
           throw new AppError({ statusCode: 409, code: "MEMBERSHIP_ALREADY_PREMIUM", message: "目前已是有效的高級會員。" });
         }
-        premiumExpiresAt = membership.expectedGraduationAt;
+        premiumExpiresAt = null;
       } else if (code.grant === "ADMIN_ROLE") {
         nextRole = owner.role === "SUPER_ADMIN" ? owner.role : "ADMIN";
       } else if (code.grant === "SUPER_ADMIN_ROLE") {
@@ -153,7 +145,7 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
         now: input.now,
       });
       return {
-        premiumExpiresAt: premiumExpiresAt ?? input.now,
+        premiumExpiresAt,
         membershipTier: effective.tier,
         expectedGraduationAt: membership.expectedGraduationAt,
       };

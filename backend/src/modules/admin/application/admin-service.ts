@@ -20,7 +20,7 @@ export interface AdminDashboardView {
     balance: number;
     recentEntries: Array<{
       id: string;
-      kind: "TOKEN_TOPUP" | "BALL_PURCHASE" | "COURT_RENTAL" | "OTHER_INCOME" | "OTHER_EXPENSE";
+      kind: "TOKEN_TOPUP" | "TOKEN_REFUND" | "BALL_PURCHASE" | "COURT_RENTAL" | "OTHER_INCOME" | "OTHER_EXPENSE";
       direction: "INCOME" | "EXPENSE";
       amount: number;
       userId: string | null;

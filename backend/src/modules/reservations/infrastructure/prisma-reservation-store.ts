@@ -2,15 +2,17 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { AppError } from "../../../lib/errors.js";
 import { createOpaqueToken, hashOpaqueToken } from "../../auth/domain/session.js";
 import { rankReservationCandidates, type ReservationCandidate } from "../domain/ranking.js";
-import { effectiveMembershipTier, frozenOrder } from "../domain/reservation-lifecycle.js";
+import { effectiveMembershipTier, frozenOrder, reservationStatusNotification } from "../domain/reservation-lifecycle.js";
 import type {
   CourtSessionView,
+  ReservationPaymentPreference,
   ReservationStore,
   ReservationView,
 } from "../application/reservation-service.js";
 import type { PrismaViolationStore } from "../../violations/infrastructure/prisma-violation-store.js";
 import { createImportantNotificationInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
 import { isAdminRole } from "../../auth/domain/roles.js";
+import { decryptQrToken, encryptQrToken } from "../../check-in/domain/qr.js";
 import {
   assertOneHourSession,
   calculateCourtSessionCapacity,
@@ -56,6 +58,7 @@ function reservationView(
     waitlistPosition: number | null;
     cancelledAt: Date | null;
     fee: number;
+    paymentPreference: ReservationPaymentPreference;
   },
   session: { startsAt: Date; endsAt: Date },
   qrToken?: string,
@@ -70,6 +73,7 @@ function reservationView(
     startsAt: session.startsAt,
     endsAt: session.endsAt,
     fee: reservation.fee,
+    paymentPreference: reservation.paymentPreference,
     ...(reservation.cancelledAt ? { cancelledAt: reservation.cancelledAt } : {}),
     ...(qrToken ? { qrToken } : {}),
   };
@@ -127,6 +131,7 @@ async function recalculate(
   now: Date,
   existingOrder?: string[],
   adminParticipationCount = 0,
+  existingReservationIds?: ReadonlySet<string>,
 ): Promise<void> {
   const memberCapacity = Math.max(0, session.capacity - adminParticipationCount);
   const ranked = rankReservationCandidates(
@@ -150,14 +155,16 @@ async function recalculate(
         ...(session.rankingLockedAt !== null ? { lockedRank: row.lockedRank ?? item.rank } : { lockedRank: null }),
       },
     });
-    if (row.status !== item.status) {
-      const confirmed = item.status === "CONFIRMED";
+    const notification = reservationStatusNotification({
+      previousStatus: row.status,
+      nextStatus: item.status,
+      isExistingReservation: existingReservationIds ? existingReservationIds.has(row.id) : true,
+    });
+    if (notification) {
       await createImportantNotificationInTransaction(tx, {
         userId: row.userId,
-        title: confirmed ? "候補已遞補" : "預約狀態更新",
-        body: confirmed
-          ? "你的羽球場預約已從候補名單遞補為已確認。"
-          : `你的羽球場預約已改為候補${item.waitlistPosition ? `第 ${item.waitlistPosition} 位` : ""}。`,
+        title: notification.title,
+        body: notification.body.replace("候補。", item.waitlistPosition ? `候補第 ${item.waitlistPosition} 位。` : "候補。"),
       });
     }
   }
@@ -202,12 +209,38 @@ export class PrismaReservationStore implements ReservationStore {
   }
 
   async listMyReservations(userId: string): Promise<ReservationView[]> {
-    const reservations = await this.prisma.reservation.findMany({
-      where: { userId },
-      include: { courtSession: true },
-      orderBy: { reservedAt: "desc" },
+    return this.prisma.$transaction(async (tx) => {
+      const reservations = await tx.reservation.findMany({
+        where: { userId },
+        include: { courtSession: true, bookingGroup: true },
+        orderBy: { reservedAt: "desc" },
+      });
+      const views: ReservationView[] = [];
+      const qrTokensByBookingGroup = new Map<string, string>();
+      for (const reservation of reservations) {
+        let qrToken = qrTokensByBookingGroup.get(reservation.bookingGroup.id);
+        if (!qrToken && reservation.bookingGroup.qrTokenCiphertext) {
+          try {
+            qrToken = decryptQrToken(reservation.bookingGroup.qrTokenCiphertext, this.qrPepper);
+          } catch {
+            qrToken = undefined;
+          }
+        }
+        if (!qrToken) {
+          qrToken = createOpaqueToken();
+          await tx.bookingGroup.update({
+            where: { id: reservation.bookingGroup.id },
+            data: {
+              qrTokenHash: hashOpaqueToken(qrToken, this.qrPepper),
+              qrTokenCiphertext: encryptQrToken(qrToken, this.qrPepper),
+            },
+          });
+        }
+        qrTokensByBookingGroup.set(reservation.bookingGroup.id, qrToken);
+        views.push(reservationView({ ...reservation, paymentPreference: reservation.bookingGroup.paymentPreference }, reservation.courtSession, qrToken));
+      }
+      return views;
     });
-    return reservations.map((reservation) => reservationView(reservation, reservation.courtSession));
   }
 
   async createSession(input: {
@@ -243,7 +276,7 @@ export class PrismaReservationStore implements ReservationStore {
     });
   }
 
-  async reserve(input: { userId: string; courtSessionId: string }): Promise<ReservationView> {
+  async reserve(input: { userId: string; courtSessionId: string; paymentPreference: ReservationPaymentPreference }): Promise<ReservationView> {
     return this.prisma.$transaction(async (tx) => {
       await lockSession(tx, input.courtSessionId);
       const loadedSession = await tx.courtSession.findUnique({ where: { id: input.courtSessionId } });
@@ -288,7 +321,12 @@ export class PrismaReservationStore implements ReservationStore {
       });
       const qrToken = createOpaqueToken();
       const bookingGroup = await tx.bookingGroup.create({
-        data: { userId: input.userId, qrTokenHash: hashOpaqueToken(qrToken, this.qrPepper) },
+        data: {
+          userId: input.userId,
+          qrTokenHash: hashOpaqueToken(qrToken, this.qrPepper),
+          qrTokenCiphertext: encryptQrToken(qrToken, this.qrPepper),
+          paymentPreference: input.paymentPreference,
+        },
       });
       const created = await tx.reservation.create({
         data: {
@@ -302,9 +340,17 @@ export class PrismaReservationStore implements ReservationStore {
 
       const rows = await activeRows(tx, session.id, now);
       const order = session.rankingLockedAt ? frozenOrder(priorRows) : undefined;
-      await recalculate(tx, session, rows, now, order, await activeAdminParticipationCount(tx, session.id));
+      await recalculate(
+        tx,
+        session,
+        rows,
+        now,
+        order,
+        await activeAdminParticipationCount(tx, session.id),
+        new Set(priorRows.map((row) => row.id)),
+      );
       const ranked = await tx.reservation.findUniqueOrThrow({ where: { id: created.id } });
-      return reservationView(ranked, session, qrToken);
+      return reservationView({ ...ranked, paymentPreference: input.paymentPreference }, session, qrToken);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
@@ -354,7 +400,7 @@ export class PrismaReservationStore implements ReservationStore {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.reservation.findUnique({
         where: { id: input.reservationId },
-        include: { courtSession: true },
+        include: { courtSession: true, bookingGroup: true },
       });
       if (!existing || existing.userId !== input.userId) throw notFound("RESERVATION_NOT_FOUND", "找不到可取消的預約。");
       await lockSession(tx, existing.courtSessionId);
@@ -377,7 +423,7 @@ export class PrismaReservationStore implements ReservationStore {
       const remaining = orderRows.filter((row) => row.id !== existing.id);
       await recalculate(tx, session, remaining, now, undefined, await activeAdminParticipationCount(tx, session.id));
       const result = await tx.reservation.findUniqueOrThrow({ where: { id: updated.id } });
-      return reservationView(result, session);
+      return reservationView({ ...result, paymentPreference: existing.bookingGroup.paymentPreference }, session);
     });
   }
 

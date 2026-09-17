@@ -528,17 +528,18 @@ Master
 → admission year + 2 years
 ```
 
-但 Membership 真正規則是：
+本平台不自行推估或驗證畢業日。Portal 帳號是否仍存在是會員資格的登入邊界；Portal 畢業後由 Portal 移除帳號。
+
+Membership 規則是：
 
 ```text
-Premium until graduation
+Premium while Portal account remains valid
 ```
 
 不是：
 
 ```text
-Premium fixed 4 years
-Premium fixed 2 years
+Premium fixed graduation date
 ```
 
 資料：
@@ -549,25 +550,15 @@ premium_started_at
 premium_expires_at
 ```
 
-其中：
+其中 `expected_graduation_at` 僅作為可選的 Portal 相容性資料，Premium 不以它作為有效性判定；Premium 啟用時不設定平台端到期日。
 
-```text
-premium_expires_at = expected_graduation_at
-```
-
-如果延畢：
+如果 Portal 仍提供學籍／畢業欄位：
 
 ```text
 expected_graduation_at
 ```
 
-修改後 Premium 到期日同步調整。
-
-其他 Portal 身分無法推算畢業時間：
-
-```text
-由 Admin 設定 Premium expiry
-```
+可同步保存，但不阻擋 Premium 兌換，也不會觸發平台端降級。
 
 ---
 
@@ -585,10 +576,10 @@ Member Redeem
 NORMAL → PREMIUM
 ```
 
-繳一次隊費：
+兌換一次高級會員入會碼：
 
 ```text
-Premium until graduation
+Premium while Portal account remains valid
 ```
 
 不需每學期重新繳。
@@ -3073,7 +3064,7 @@ Portal-only authentication
 
 Anyone with valid NCU Portal account can join
 
-Premium lasts until graduation
+Premium lasts while the Portal account remains valid
 
 Admin highest reservation priority before lock
 

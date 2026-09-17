@@ -31,7 +31,7 @@ export class PrismaCheckInStore implements CheckInStore {
     return this.prisma.$transaction(async (tx) => {
       const group = await tx.bookingGroup.findUnique({
         where: { qrTokenHash: input.qrTokenHash },
-        select: { id: true, userId: true },
+        select: { id: true, userId: true, paymentPreference: true },
       });
       if (!group) throw qrNotFound();
 
@@ -95,7 +95,12 @@ export class PrismaCheckInStore implements CheckInStore {
       const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: group.userId } });
       const owner = await tx.user.findUniqueOrThrow({ where: { id: group.userId }, select: { role: true } });
       const totalFee = selected.reduce((total, reservation) => total + reservation.fee, 0);
-      const decision = decideCheckInPayment({ balance: wallet.balance, fee: totalFee, isAdmin: isAdminRole(owner.role) });
+      const decision = decideCheckInPayment({
+        balance: wallet.balance,
+        fee: totalFee,
+        isAdmin: isAdminRole(owner.role),
+        paymentPreference: group.paymentPreference,
+      });
 
       if (decision.method === "TOKEN" && decision.tokenCharge > 0) {
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: decision.nextBalance } });

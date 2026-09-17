@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { accountingRangeFromShortcut, createAccountingApplication } from "../../src/modules/accounting/application/accounting-service.js";
-import { directionForCashLedgerKind } from "../../src/modules/accounting/domain/accounting.js";
+import { directionForCashLedgerKind, isCashLedgerKind } from "../../src/modules/accounting/domain/accounting.js";
 
 describe("cash accounting", () => {
   it("calculates stable rolling ranges for the admin shortcuts", () => {
@@ -12,6 +12,8 @@ describe("cash accounting", () => {
 
   it("derives cash direction from the ledger kind", () => {
     expect(directionForCashLedgerKind("TOKEN_TOPUP")).toBe("INCOME");
+    expect(isCashLedgerKind("TOKEN_REFUND")).toBe(true);
+    expect(directionForCashLedgerKind("TOKEN_REFUND" as never)).toBe("EXPENSE");
     expect(directionForCashLedgerKind("OTHER_INCOME")).toBe("INCOME");
     expect(directionForCashLedgerKind("BALL_PURCHASE")).toBe("EXPENSE");
     expect(directionForCashLedgerKind("COURT_RENTAL")).toBe("EXPENSE");
@@ -110,5 +112,47 @@ describe("cash accounting", () => {
       idempotencyKey: "cash-retry",
     })).resolves.toEqual(existing);
     expect(topUpCalls).toBe(0);
+  });
+
+  it("does not allow a generic accounting call to create an unpaired Token refund", async () => {
+    const service = createAccountingApplication({
+      store: {
+        recordCashEntry: async () => { throw new Error("should not persist"); },
+        getSummary: async () => ({ income: 0, expense: 0, balance: 0, entries: [] }),
+        getByIdempotencyKey: async () => null,
+      },
+    });
+
+    await expect(service.recordCashEntry({
+      kind: "TOKEN_REFUND",
+      amount: 30,
+      userId: "member-1",
+      operatorAdminId: "admin-1",
+      idempotencyKey: "refund-generic-1",
+    })).rejects.toMatchObject({ code: "CASH_KIND_MANAGED" });
+  });
+
+  it("does not allow a generic correction to create an unpaired Token refund", async () => {
+    const service = createAccountingApplication({
+      store: {
+        recordCashEntry: async () => { throw new Error("should not persist"); },
+        getSummary: async () => ({ income: 0, expense: 0, balance: 0, entries: [] }),
+        getByIdempotencyKey: async () => null,
+        correctEntry: async () => { throw new Error("should not persist"); },
+      },
+    });
+
+    await expect(service.correctEntry?.({
+      entryId: "entry-1",
+      actorAdminId: "admin-1",
+      reason: "修正",
+      replacement: {
+        kind: "TOKEN_REFUND",
+        amount: 30,
+        userId: "member-1",
+        operatorAdminId: "admin-1",
+        idempotencyKey: "refund-correction-1",
+      },
+    })).rejects.toMatchObject({ code: "CASH_KIND_MANAGED" });
   });
 });

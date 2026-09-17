@@ -1,0 +1,48 @@
+- generic [ref=f1e9]:
+  - banner [ref=f1e10]:
+    - link "回到會員平台首頁" [ref=f1e11] [cursor=pointer]:
+      - /url: /
+      - generic [ref=f1e13]:
+        - strong [ref=f1e14]: NCU MIS
+        - generic [ref=f1e15]: BADMINTON CLUB
+    - link "社團通知" [ref=f1e17] [cursor=pointer]:
+      - /url: /notifications
+  - main [ref=f1e22]:
+    - generic [ref=f1e23]:
+      - generic [ref=f1e25]:
+        - text: COURT RESERVATION
+        - heading "場地預約" [level=2] [ref=f1e26]
+        - paragraph [ref=f1e27]: 選擇場次加入名單；開場前一小時會固定當下排名。
+      - generic [ref=f1e28]:
+        - generic [ref=f1e29]:
+          - generic [ref=f1e30]:
+            - text: OPEN SESSIONS
+            - heading "可預約場次" [level=3] [ref=f1e31]
+          - generic [ref=f1e32]: 1 場
+        - article [ref=f1e34]:
+          - generic [ref=f1e35]:
+            - generic [ref=f1e36]: 9/18（週五） · 下午09:00–下午10:00
+            - generic [ref=f1e37]: 開放中
+          - heading "2 面場地" [level=4] [ref=f1e38]
+          - generic [ref=f1e39]:
+            - generic [ref=f1e40]: 名額 16 人
+            - generic [ref=f1e41]: 一般 NT$ 60／小時 · Premium NT$ 30／小時
+          - button "加入預約" [ref=f1e42] [cursor=pointer]
+      - dialog [ref=f1e85]:
+        - button "關閉 QR Code" [ref=f1e94] [cursor=pointer]
+        - text: CHECK-IN QR
+        - heading "預約報到 QR Code" [level=3] [ref=f1e98]
+        - paragraph [ref=f1e99]: 請於當天出示給管理員掃描。這組 QR 只包含不具識別性的報到代碼。
+        - img "預約報到 QR Code" [ref=f1e101]
+        - generic [ref=f1e102]:
+          - generic [ref=f1e103]: Token 付款
+          - generic [ref=f1e104]: ·已確認
+  - navigation "手機主要導覽" [ref=f1e43]:
+    - link "首頁" [ref=f1e44] [cursor=pointer]:
+      - /url: /
+    - link "場地預約" [ref=f1e49] [cursor=pointer]:
+      - /url: /reservations
+    - link "錢包" [ref=f1e53] [cursor=pointer]:
+      - /url: /wallet
+    - link "個人資料" [ref=f1e58] [cursor=pointer]:
+      - /url: /profile

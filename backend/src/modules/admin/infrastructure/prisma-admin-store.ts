@@ -38,6 +38,13 @@ function userName(user: { displayName: string | null; portalIdentity: { chineseN
   return user.portalIdentity?.chineseName || user.displayName || "未命名會員";
 }
 
+function userSearchTerms(value: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  const compact = trimmed.replace(/[\s-]/g, "");
+  return [...new Set([trimmed, compact].filter((term) => term.length > 0))];
+}
+
 function toAdminUserView(user: UserSummaryRecord, now: Date): AdminUserView {
   const academicProfile = getAcademicProfile({
     academyRecords: user.portalIdentity?.academyRecords,
@@ -180,7 +187,7 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
     const [totalUsers, admins, premium, openSessions, upcomingSessions, confirmed, waitlisted, activePenalties, pendingOutboxJobs] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.count({ where: { role: { in: ["ADMIN", "SUPER_ADMIN"] } } }),
-      this.prisma.membership.count({ where: { tier: "PREMIUM", premiumExpiresAt: { gt: now }, OR: [{ expectedGraduationAt: null }, { expectedGraduationAt: { gt: now } }] } }),
+      this.prisma.membership.count({ where: { tier: "PREMIUM" } }),
       this.prisma.courtSession.count({ where: { status: "OPEN", startsAt: { gte: now } } }),
       this.prisma.courtSession.count({ where: { status: "OPEN", startsAt: { gte: now } } }),
       this.prisma.reservation.count({ where: { status: "CONFIRMED" } }),
@@ -253,16 +260,16 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
 
   async listUsers(input: { search?: string } = {}): Promise<AdminUserView[]> {
     const now = new Date();
-    const search = input.search?.trim();
-    const where = search
+    const searchTerms = userSearchTerms(input.search ?? "");
+    const where = searchTerms.length > 0
       ? {
-          OR: [
+          OR: searchTerms.flatMap((search) => [
             { displayName: { contains: search, mode: "insensitive" as const } },
             { portalIdentity: { is: { identifier: { contains: search, mode: "insensitive" as const } } } },
             { portalIdentity: { is: { chineseName: { contains: search, mode: "insensitive" as const } } } },
             { portalIdentity: { is: { studentId: { contains: search, mode: "insensitive" as const } } } },
             { portalIdentity: { is: { email: { contains: search, mode: "insensitive" as const } } } },
-          ],
+          ]),
         }
       : {};
     const users = await this.prisma.user.findMany({

@@ -48,7 +48,7 @@ export interface PremiumCodeRedemptionStore {
     codeHash: string;
     userId: string;
     now: Date;
-  }): Promise<{ premiumExpiresAt: Date; membershipTier?: "NORMAL" | "PREMIUM"; expectedGraduationAt?: Date | null }>;
+  }): Promise<{ premiumExpiresAt: Date | null; membershipTier?: "NORMAL" | "PREMIUM"; expectedGraduationAt?: Date | null }>;
 }
 
 export interface PremiumPeriodInput {
@@ -111,7 +111,7 @@ export async function redeemPremiumCode(input: {
   pepper: string;
   now?: Date;
   store: PremiumCodeRedemptionStore;
-}): Promise<{ premiumExpiresAt: Date; membershipTier?: "NORMAL" | "PREMIUM"; expectedGraduationAt?: Date | null }> {
+}): Promise<{ premiumExpiresAt: Date | null; membershipTier?: "NORMAL" | "PREMIUM"; expectedGraduationAt?: Date | null }> {
   const normalized = normalizePremiumCode(input.code);
   if (!normalized) throw new Error("Premium code is required");
 

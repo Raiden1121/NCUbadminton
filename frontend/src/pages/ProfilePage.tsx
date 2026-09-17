@@ -24,7 +24,7 @@ function MembershipCodeForm() {
     mutationFn: () => redeemMembershipCode(code.trim()),
     onSuccess: async (result) => {
       setCode("");
-      setMessage({ kind: "success", text: result.tier === "PREMIUM" ? "高級會員已啟用，資格有效至 Portal 預計畢業日。" : "入會碼已兌換。" });
+      setMessage({ kind: "success", text: result.tier === "PREMIUM" ? "高級會員已啟用，依 Portal 會員資格有效。" : "入會碼已兌換。" });
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["membership"] });
     },
@@ -72,8 +72,8 @@ export function ProfilePage() {
           </div>
           <span className={`role-badge ${isAdmin ? "role-admin" : ""}`}>{me?.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : me?.role === "ADMIN" ? "ADMIN" : "MEMBER"}</span>
         </div>
-        <div className="profile-section"><span className="section-label">基本資料</span><div className="profile-fields"><Field label="中文姓名" value={me?.portal.chineseName ?? null} /><Field label="Email" value={me?.portal.email ?? null} /><Field label="科系" value={me?.portal.department ?? null} /><Field label="年級" value={me?.portal.grade ?? null} /></div></div>
-        {!isAdmin && <div className="profile-section"><span className="section-label">會員資格</span><div className="membership-detail"><span className="membership-dot" /><div><strong>{me?.membership.tier === "PREMIUM" ? "Premium 會員" : "一般會員"}</strong><p>{me?.membership.expiresAt ? `有效至 ${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))}` : me?.membership.expectedGraduationAt ? `Portal 預計畢業日：${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expectedGraduationAt))}` : "尚未設定 Premium 資格"}</p></div></div><MembershipCodeForm /></div>}
+        <div className="profile-section"><span className="section-label">基本資料</span><div className="profile-fields"><Field label="中文姓名" value={me?.portal.chineseName ?? null} /><Field label="Email" value={me?.portal.email ?? null} /><Field label="科系" value={me?.portal.department ?? null} /></div></div>
+        {!isAdmin && <div className="profile-section"><span className="section-label">會員資格</span><div className="membership-detail"><span className="membership-dot" /><div><strong>{me?.membership.tier === "PREMIUM" ? "Premium 會員" : "一般會員"}</strong><p>{me?.membership.tier === "PREMIUM" ? (me.membership.expiresAt ? `有效至 ${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))}` : "依 Portal 會員資格有效") : "尚未設定 Premium 資格"}</p></div></div><MembershipCodeForm /></div>}
         <div className="profile-section profile-actions">
           <div><span className="section-label">帳號操作</span><p>結束目前的 NCU Portal 登入工作階段。</p></div>
           <button className="button button-quiet profile-logout-button" type="button" onClick={() => setLogoutDialogOpen(true)}>登出帳號</button>

@@ -176,15 +176,27 @@ export async function getMyReservations(baseUrl = configuredBaseUrl()): Promise<
   return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/me/reservations`, z.array(reservationSchema));
 }
 
-export function createReservation(sessionId: string): Promise<Reservation>;
-export function createReservation(baseUrl: string, sessionId: string): Promise<Reservation>;
-export async function createReservation(baseUrlOrSessionId: string, maybeSessionId?: string): Promise<Reservation> {
-  const baseUrl = maybeSessionId ? baseUrlOrSessionId : configuredBaseUrl();
-  const sessionId = maybeSessionId ?? baseUrlOrSessionId;
+export type ReservationPaymentPreference = "TOKEN" | "CASH";
+
+export function createReservation(sessionId: string, paymentPreference: ReservationPaymentPreference): Promise<Reservation>;
+export function createReservation(baseUrl: string, sessionId: string, paymentPreference: ReservationPaymentPreference): Promise<Reservation>;
+export async function createReservation(
+  baseUrlOrSessionId: string,
+  sessionIdOrPaymentPreference: string,
+  maybePaymentPreference?: ReservationPaymentPreference,
+): Promise<Reservation> {
+  const hasExplicitBaseUrl = maybePaymentPreference !== undefined;
+  const baseUrl = hasExplicitBaseUrl ? baseUrlOrSessionId : configuredBaseUrl();
+  const sessionId = hasExplicitBaseUrl ? sessionIdOrPaymentPreference : baseUrlOrSessionId;
+  const paymentPreference = hasExplicitBaseUrl ? maybePaymentPreference : sessionIdOrPaymentPreference as ReservationPaymentPreference;
   return sendJson(
     `${normalizeBaseUrl(baseUrl)}/api/v1/court-sessions/${encodeURIComponent(sessionId)}/reservations`,
     reservationSchema,
-    { method: "POST" },
+    {
+      method: "POST",
+      body: JSON.stringify({ paymentPreference }),
+      headers: { "Content-Type": "application/json" },
+    },
   );
 }
 
@@ -407,6 +419,23 @@ export interface AdminWalletBatchTopUpInput {
 
 export async function topUpAdminWallets(input: AdminWalletBatchTopUpInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<AdminWalletTopUpResults> {
   return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/topup`, adminWalletTopUpResultsSchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getAdminWallet(userId: string, baseUrl = configuredBaseUrl()): Promise<WalletResponse> {
+  return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/${encodeURIComponent(userId)}`, walletResponseSchema);
+}
+
+export interface AdminWalletBatchRefundInput {
+  userIds: string[];
+  amount: number;
+}
+
+export async function refundAdminWallets(input: AdminWalletBatchRefundInput, idempotencyKey: string, baseUrl = configuredBaseUrl()): Promise<AdminWalletTopUpResults> {
+  return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/wallets/refund`, adminWalletTopUpResultsSchema, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
     body: JSON.stringify(input),

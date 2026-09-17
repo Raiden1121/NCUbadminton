@@ -52,14 +52,12 @@ export function effectiveMembership(input: {
   expectedGraduationAt: Date | null;
   now: Date;
 }): EffectiveMembership {
-  if (input.tier !== "PREMIUM" || !input.premiumExpiresAt || input.premiumExpiresAt <= input.now) {
+  // Portal is the source of truth for whether the account still exists. The
+  // Portal API does not provide a reliable graduation date, so local
+  // graduation/expiry fields must not deactivate an authenticated Premium
+  // member.
+  if (input.tier !== "PREMIUM") {
     return { tier: "NORMAL", expiresAt: null };
   }
-  if (input.expectedGraduationAt && input.expectedGraduationAt <= input.now) {
-    return { tier: "NORMAL", expiresAt: null };
-  }
-  const expiresAt = input.expectedGraduationAt && input.expectedGraduationAt < input.premiumExpiresAt
-    ? input.expectedGraduationAt
-    : input.premiumExpiresAt;
-  return { tier: "PREMIUM", expiresAt };
+  return { tier: "PREMIUM", expiresAt: null };
 }

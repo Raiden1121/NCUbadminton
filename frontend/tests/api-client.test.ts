@@ -23,6 +23,8 @@ import {
   deleteNotification,
   markNotificationRead,
   publishAdminNotification,
+  getAdminWallet,
+  refundAdminWallets,
   topUpAdminWallet,
   topUpAdminWallets,
   cancelAdminCourtSession,
@@ -107,16 +109,18 @@ describe("web API client", () => {
         startsAt: session.startsAt,
         endsAt: session.endsAt,
         fee: 120,
+        paymentPreference: "TOKEN",
         qrToken: "opaque-qr-token",
       }), { status: 201 }));
 
     await expect(getCourtSessions("http://localhost:3000")).resolves.toEqual([session]);
     vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
-    await createReservation("http://localhost:3000", "session-1");
+    await createReservation("http://localhost:3000", "session-1", "TOKEN");
     expect(fetcher).toHaveBeenLastCalledWith("http://localhost:3000/api/v1/court-sessions/session-1/reservations", {
       method: "POST",
       credentials: "include",
-      headers: { "X-CSRF-Token": "csrf-token" },
+      headers: { "X-CSRF-Token": "csrf-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentPreference: "TOKEN" }),
     });
   });
 
@@ -276,6 +280,28 @@ describe("web API client", () => {
       headers: expect.objectContaining({ "Idempotency-Key": "batch-1" }),
       body: JSON.stringify({ userIds: ["user-1", "user-2"], amount: 100, reason: "現金加值" }),
     }));
+  });
+
+  it("loads an admin wallet balance", async () => {
+    const wallet = { balance: 70, transactions: [] };
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(wallet), { status: 200 }));
+
+    await expect(getAdminWallet("user-1", "http://localhost:3000")).resolves.toEqual(wallet);
+    expect(fetcher).toHaveBeenCalledWith("http://localhost:3000/api/v1/admin/wallets/user-1", { credentials: "include" });
+  });
+
+  it("refunds several member wallets through the batch endpoint", async () => {
+    vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
+    const result = [{ userId: "user-1", wallet: { balance: 70, transactions: [] } }, { userId: "user-2", wallet: { balance: 70, transactions: [] } }];
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(result), { status: 200 }));
+
+    await expect(refundAdminWallets({ userIds: ["user-1", "user-2"], amount: 30 }, "refund-batch-1", "http://localhost:3000")).resolves.toEqual(result);
+    expect(fetcher).toHaveBeenCalledWith("http://localhost:3000/api/v1/admin/wallets/refund", {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": "csrf-token", "Content-Type": "application/json", "Idempotency-Key": "refund-batch-1" },
+      body: JSON.stringify({ userIds: ["user-1", "user-2"], amount: 30 }),
+    });
   });
 
   it("lists and permanently deletes an admin membership code", async () => {

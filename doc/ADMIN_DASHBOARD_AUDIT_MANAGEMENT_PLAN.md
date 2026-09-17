@@ -158,7 +158,7 @@ Run the lifecycle tests, `npm run typecheck`, and the OpenAPI contract test.
 - `correctCashEntry(input: { entryId: string; kind: CashLedgerKind; amount: number; userId?: string; description?: string; occurredAt?: Date; actorAdminId: string; idempotencyKey: string }): Promise<CashLedgerEntryView>`
 - `GET /api/v1/admin/accounting/summary?range=7d|1m|1y`; `POST /api/v1/admin/accounting/entries/:id/void`; `PATCH /api/v1/admin/accounting/entries/:id`.
 
-`TOKEN_TOPUP` corrections must adjust the wallet in the same transaction and reject a correction that would produce a negative balance. Normal dashboard summaries exclude VOIDED entries; the detail API may show original and replacement links. Edits and deletes always write AuditLog before/after.
+`TOKEN_TOPUP` and `TOKEN_REFUND` corrections must adjust the wallet in the same transaction and reject a correction that would produce a negative balance. Normal dashboard summaries exclude VOIDED entries; the detail API may show original and replacement links. Edits and deletes always write AuditLog before/after. `TOKEN_REFUND` is created only by the dedicated member refund operation, not by the general manual cash-entry form.
 
 - [ ] **Step 1: Write failing correction and range tests**
 

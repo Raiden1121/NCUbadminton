@@ -106,7 +106,23 @@ describe("Prisma admin store", () => {
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 50, orderBy: { createdAt: "asc" } }));
   });
 
-  it("treats an expired Premium membership as a normal membership", async () => {
+  it("also searches compact forms of a formatted student ID", async () => {
+    const findMany = vi.fn(async () => []);
+    const prisma = { user: { findMany } } as unknown as PrismaClient;
+
+    await new PrismaAdminStore(prisma).listUsers({ search: "113-403-537" });
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        OR: expect.arrayContaining([
+          { portalIdentity: { is: { studentId: { contains: "113403537", mode: "insensitive" } } } },
+          { portalIdentity: { is: { identifier: { contains: "113403537", mode: "insensitive" } } } },
+        ]),
+      }),
+    }));
+  });
+
+  it("keeps a Premium membership active without Portal graduation expiry", async () => {
     const findMany = vi.fn(async () => [{
       id: "user-2",
       role: "MEMBER" as const,
@@ -117,6 +133,6 @@ describe("Prisma admin store", () => {
     }]);
     const prisma = { user: { findMany } } as unknown as PrismaClient;
 
-    await expect(new PrismaAdminStore(prisma).listUsers({ search: "expired" })).resolves.toEqual([expect.objectContaining({ id: "user-2", membershipTier: "NORMAL" })]);
+    await expect(new PrismaAdminStore(prisma).listUsers({ search: "expired" })).resolves.toEqual([expect.objectContaining({ id: "user-2", membershipTier: "PREMIUM" })]);
   });
 });

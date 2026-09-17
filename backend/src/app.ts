@@ -159,15 +159,22 @@ const capacitySchema = z.object({ capacity: z.coerce.number().int().min(1).max(1
 const idParamSchema = z.object({ id: z.string().min(1).max(100) });
 const reservationIdParamSchema = z.object({ reservationId: z.string().min(1).max(100) });
 const cancelBodySchema = z.object({ reason: z.string().trim().max(200).optional() });
+const reservationCreateSchema = z.object({ paymentPreference: z.enum(["TOKEN", "CASH"]) });
 const checkInBodySchema = z.object({
   qrToken: z.string().trim().min(1).max(512),
   reservationIds: z.array(z.string().min(1).max(100)).max(100).optional(),
 });
 const walletTopUpSchema = z.object({ amount: z.coerce.number().int().min(1).max(1_000_000), reason: z.string().trim().max(200).optional() });
 const walletBatchTopUpSchema = z.object({
-  userIds: z.array(z.string().trim().min(1).max(100)).min(1).max(100),
+  userIds: z.array(z.string().trim().uuid()).min(1).max(100),
   amount: z.coerce.number().int().min(1).max(1_000_000),
   reason: z.string().trim().max(200).optional(),
+}).superRefine((value, context) => {
+  if (new Set(value.userIds).size !== value.userIds.length) context.addIssue({ code: z.ZodIssueCode.custom, path: ["userIds"], message: "會員不可重複。" });
+});
+const walletBatchRefundSchema = z.object({
+  userIds: z.array(z.string().trim().uuid()).min(1).max(100),
+  amount: z.coerce.number().int().min(1).max(1_000_000),
 }).superRefine((value, context) => {
   if (new Set(value.userIds).size !== value.userIds.length) context.addIssue({ code: z.ZodIssueCode.custom, path: ["userIds"], message: "會員不可重複。" });
 });
@@ -199,6 +206,7 @@ const competitionCreateSchema = z.object({
 });
 const competitionIdParamSchema = z.object({ competitionId: z.string().min(1).max(100) });
 const userIdParamSchema = z.object({ userId: z.string().min(1).max(100) });
+const walletUserIdParamSchema = z.object({ userId: z.string().uuid() });
 const adminUserQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
 const adminDashboardDetailsQuerySchema = z.object({ section: z.enum(["USERS", "SESSIONS", "RESERVATIONS", "PENALTIES"]) });
 const adminAuditLogQuerySchema = z.object({
@@ -600,7 +608,8 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
         throw new AppError({ statusCode: 409, code: "ADMIN_PARTICIPATION_REQUIRED", message: "管理員請使用場次參與功能，不建立一般會員預約。" });
       }
       const params = idParamSchema.parse(request.params);
-      const result = await reservations.reserve({ userId: user.id, courtSessionId: params.id });
+      const body = reservationCreateSchema.parse(request.body ?? {});
+      const result = await reservations.reserve({ userId: user.id, courtSessionId: params.id, paymentPreference: body.paymentPreference });
       return reply.status(201).send(serializeReservation(result));
     });
 
@@ -732,6 +741,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       return serializeWallet(await wallet.getWallet(user.id));
     });
 
+    app.get("/api/v1/admin/wallets/:userId", async (request, reply) => {
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const params = walletUserIdParamSchema.parse(request.params);
+      return reply.send(serializeWallet(await wallet.getWallet(params.userId, { memberOnly: true })));
+    });
+
     app.post("/api/v1/admin/wallets/topup", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const admin = await requireUser(request, config, auth);
@@ -751,11 +767,29 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       return reply.send(results.map((result) => ({ userId: result.userId, wallet: serializeWallet(result.wallet) })));
     });
 
+    app.post("/api/v1/admin/wallets/refund", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const admin = await requireUser(request, config, auth);
+      requireAdmin(admin);
+      const body = walletBatchRefundSchema.parse(request.body);
+      const idempotencyHeader = request.headers["idempotency-key"];
+      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+      if (!idempotencyKey) throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
+      if (!wallet.refundMany) throw new AppError({ statusCode: 501, code: "WALLET_REFUND_UNAVAILABLE", message: "Token 退款功能尚未啟用。" });
+      const results = await wallet.refundMany({
+        userIds: body.userIds,
+        operatorAdminId: admin.id,
+        amount: body.amount,
+        idempotencyKey,
+      });
+      return reply.send(results.map((result) => ({ userId: result.userId, wallet: serializeWallet(result.wallet) })));
+    });
+
     app.post("/api/v1/admin/wallets/:userId/topup", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const admin = await requireUser(request, config, auth);
       requireAdmin(admin);
-      const params = z.object({ userId: z.string().min(1).max(100) }).parse(request.params);
+      const params = walletUserIdParamSchema.parse(request.params);
       const body = walletTopUpSchema.parse(request.body);
       const idempotencyHeader = request.headers["idempotency-key"];
       const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;

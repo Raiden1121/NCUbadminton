@@ -156,10 +156,10 @@ export function premiumSnapshotFromMembership(input: {
   now: Date;
   expectedGraduationAt?: Date | null;
 }): MembershipSnapshot {
-  if (input.tier === "PREMIUM" && input.premiumExpiresAt && input.premiumExpiresAt > input.now) {
+  if (input.tier === "PREMIUM") {
     return {
       tier: "PREMIUM",
-      expiresAt: input.premiumExpiresAt,
+      expiresAt: null,
       ...(input.expectedGraduationAt !== undefined ? { expectedGraduationAt: input.expectedGraduationAt } : {}),
     };
   }

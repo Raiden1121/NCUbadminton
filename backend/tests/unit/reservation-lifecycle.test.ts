@@ -22,8 +22,8 @@ describe("reservation lifecycle", () => {
     expect(order).toEqual(["first", "second", "new"]);
   });
 
-  it("downgrades expired premium membership before ranking", () => {
-    expect(effectiveMembershipTier({ tier: "PREMIUM", premiumExpiresAt: new Date("2026-09-14T00:00:00Z"), now: new Date("2026-09-15T00:00:00Z") })).toBe("NORMAL");
+  it("keeps Portal-authenticated Premium membership active after graduation dates", () => {
+    expect(effectiveMembershipTier({ tier: "PREMIUM", premiumExpiresAt: new Date("2026-09-14T00:00:00Z"), expectedGraduationAt: new Date("2026-09-14T00:00:00Z"), now: new Date("2026-09-15T00:00:00Z") })).toBe("PREMIUM");
     expect(effectiveMembershipTier({ tier: "PREMIUM", premiumExpiresAt: new Date("2026-09-16T00:00:00Z"), now: new Date("2026-09-15T00:00:00Z") })).toBe("PREMIUM");
   });
 });

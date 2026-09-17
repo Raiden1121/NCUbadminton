@@ -62,6 +62,9 @@ const timeFormatter = new Intl.DateTimeFormat("zh-TW", {
 });
 
 type DetailSection = AdminDashboardDetails["section"];
+type EditableCashEntry = Omit<CashLedgerEntry, "kind"> & {
+  kind: Exclude<CashLedgerEntry["kind"], "TOKEN_REFUND">;
+};
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiClientError
@@ -74,6 +77,7 @@ function cashKindLabel(kind: string): string {
     (
       {
         TOKEN_TOPUP: "會員 Token 加值",
+        TOKEN_REFUND: "會員 Token 退款",
         BALL_PURCHASE: "買球",
         COURT_RENTAL: "場租",
         OTHER_INCOME: "其他收入",
@@ -100,7 +104,7 @@ export function AdminDashboardPage() {
   const [editingCompetition, setEditingCompetition] =
     useState<Competition | null>(null);
   const [editingCashEntry, setEditingCashEntry] =
-    useState<CashLedgerEntry | null>(null);
+    useState<EditableCashEntry | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const dashboardQuery = useQuery({
@@ -240,9 +244,10 @@ export function AdminDashboardPage() {
       competitionArchiveMutation.mutate(competition.id);
   }
   function voidCashEntry(entry: CashLedgerEntry): void {
-    if (
-      !confirmAction("確定要作廢這筆記帳嗎？Token 加值會同步反向調整會員錢包。")
-    )
+    const walletMessage = entry.kind === "TOKEN_TOPUP" || entry.kind === "TOKEN_REFUND"
+      ? "相關 Token 會同步反向調整會員錢包。"
+      : "";
+    if (!confirmAction(`確定要作廢這筆記帳嗎？${walletMessage}`))
       return;
     const reason = window.prompt("請輸入作廢原因", "管理員作廢")?.trim();
     if (reason) cashVoidMutation.mutate({ id: entry.id, reason });
@@ -410,11 +415,11 @@ export function AdminDashboardPage() {
                             onClick={() => openSessionDetail(session.id)}
                           >
                             <strong>
-                              {dateFormatter.format(new Date(session.startsAt))}{" "}
-                              ·{" "}
-                              {timeFormatter.format(new Date(session.startsAt))}
-                              –{timeFormatter.format(new Date(session.endsAt))}
+                              {dateFormatter.format(new Date(session.startsAt))}
                             </strong>
+                            <span className="admin-session-time">
+                              {timeFormatter.format(new Date(session.startsAt))}–{timeFormatter.format(new Date(session.endsAt))}
+                            </span>
                           </button>
                           <div className="row-actions">
                             <button
@@ -626,15 +631,15 @@ export function AdminDashboardPage() {
                             </strong>
                             {entry.status === "ACTIVE" && (
                               <>
-                                <button
+                                {entry.kind !== "TOKEN_REFUND" && <button
                                   className="icon-button"
                                   type="button"
                                   title="更正記帳"
                                   aria-label="更正記帳"
-                                  onClick={() => setEditingCashEntry(entry)}
+                                  onClick={() => setEditingCashEntry(entry as EditableCashEntry)}
                                 >
                                   <Edit3 size={16} />
-                                </button>
+                                </button>}
                                 <button
                                   className="icon-button icon-button-danger"
                                   type="button"

@@ -17,7 +17,7 @@
 - SUPER_ADMIN 可以產生 SUPER_ADMIN、ADMIN、高級會員入會碼。
 - ADMIN 只能產生高級會員入會碼。
 - 高級會員資格透過高級會員入會碼取得，不透過現金購買。
-- Premium 有效至 Portal 可判定的大學或碩士預計畢業日；畢業後有效資格回到 NORMAL。
+- Premium 由高級會員入會碼啟用；Portal 帳號仍可登入期間有效。Portal 畢業後若帳號由 Portal 移除，平台不自行以畢業日期判定資格。
 - 現金加值是增加會員 Token 餘額，不是購買 Premium 資格。
 - 買球、場租與其他社團支出只寫入現金帳，不扣會員 Token。
 - 管理記帳只整合在管理操作與管理總覽，不建立額外記帳頁。
@@ -37,9 +37,9 @@ ADMIN 可以產生高級會員入會碼與執行既有管理操作，但不能�
 
 ## Portal 畢業資格
 
-Portal identity sync 時，從 academy-records 與 faculty-records 的可辨識畢業欄位解析 expectedGraduationAt，保存到既有 Membership 欄位。解析器支援 API 回傳的 ISO、斜線日期與民國年日期；無法辨識時保存 null，不阻止登入。
+Portal identity sync 仍可從 academy-records 與 faculty-records 保存可辨識的 expectedGraduationAt，作為相容性資料；解析器支援 API 回傳的 ISO、斜線日期與民國年日期，無法辨識時保存 null，不阻止登入。
 
-有效 Premium 的截止日取會員資格與 Portal 預計畢業日的較早者。每次 Portal callback 與 GET /api/v1/me 都使用 effective membership 判定；畢業日已到時回傳 NORMAL。若會員沒有可辨識畢業日，仍可登入，但 Premium 入會碼兌換會回傳可理解的資料不足錯誤，不會無限延長資格。
+Premium 的有效資格不再取決於 expectedGraduationAt 或既有本地到期日。每次 Portal callback 與 GET /api/v1/me 都以會員 tier 回傳 Premium；Portal 帳號本身是登入邊界。沒有可辨識畢業日期時仍可兌換 Premium，前端顯示「依 Portal 會員資格有效」。
 
 ## 入會碼資料流
 
@@ -51,7 +51,7 @@ Portal identity sync 時，從 academy-records 與 faculty-records 的可辨識�
 
 建立時由伺服器固定設定 expiresAt = createdAt + 7 days。兌換 transaction 會鎖定 code、確認 UNUSED 與未過期、鎖定使用者與 Membership，接著：
 
-- PREMIUM_MEMBERSHIP：將會員設為 Premium，截止日不超過 expectedGraduationAt。
+- PREMIUM_MEMBERSHIP：將會員設為 Premium，不設定平台端畢業到期日。
 - ADMIN_ROLE：將 User role 設為 ADMIN。
 - SUPER_ADMIN_ROLE：將 User role 設為 SUPER_ADMIN。
 
@@ -62,11 +62,12 @@ Portal identity sync 時，從 academy-records 與 faculty-records 的可辨識�
 新增現金帳模型，欄位包含方向、類型、金額、會員、項目、備註、發生時間、操作者與冪等鍵。
 
 - TOKEN_TOPUP：會員以現金向 Admin 加值，Wallet 與現金帳在同一 transaction 更新。
+- TOKEN_REFUND：Admin 退現金給會員，先鎖定錢包並確認餘額足夠，再以負向 WalletTransaction 扣除 Token，同一 transaction 寫入現金支出與 AuditLog；批次中任一會員失敗時全部回滾。
 - BALL_PURCHASE：買球支出，只寫現金帳。
 - COURT_RENTAL：場租支出，只寫現金帳。
 - OTHER_INCOME、OTHER_EXPENSE：其他現金收入／支出。
 
-每筆金額為正整數，方向由類型決定。Wallet top-up 仍建立不可變更的 WalletTransaction；所有記帳操作都有 AuditLog 與 idempotency 防重複。
+每筆金額為正整數，方向由類型決定。Wallet top-up／refund 仍建立不可變更的 WalletTransaction；一般現金記帳表單不接受這兩種由錢包流程保留的類型。所有記帳操作都有 AuditLog 與 idempotency 防重複，作廢或更正時會以反向 WalletTransaction 維持錢包一致性。
 
 Admin dashboard 的「隊費與現金」顯示所有期間收入、支出與結餘；「最近記帳」可切換最近 7 天、最近 1 個月、最近 1 年與所有期間，並同時提供近期場次與最新公告。
 
@@ -92,7 +93,7 @@ Admin dashboard 的「隊費與現金」顯示所有期間收入、支出與結�
 
 ## API 變更
 
-- GET /api/v1/me 回傳 SUPER_ADMIN，並回傳有效畢業限制後的 membership。
+- GET /api/v1/me 回傳 SUPER_ADMIN，Premium membership 不再套用 Portal 畢業日期限制。
 - POST /api/v1/membership/premium-codes/redeem 支援三種入會碼。
 - POST /api/v1/admin/premium-codes 接受 grant type，伺服器固定七日 expiry。
 - 新增 Admin 現金帳建立與列表／摘要 API。
@@ -104,7 +105,7 @@ Admin dashboard 的「隊費與現金」顯示所有期間收入、支出與結�
 
 - 角色授權：SUPER_ADMIN、ADMIN、MEMBER 的產碼與管理路由權限正確。
 - 會員碼：七日 expiry、一次性兌換、重播與跨類型錯誤受阻。
-- 畢業：Portal sync 後 Premium 截止於畢業日，畢業後 NORMAL。
+- 畢業：不由平台驗證或推算；Portal 帳號移除後，使用者無法再建立新的平台登入 session。
 - 記帳：Token 加值鎖定 wallet 且不可重複；買球／場租只入現金帳。
 - Admin dashboard 顯示近期場次、公告、隊費摘要。
 - mobile bar 符合兩種角色，無比賽公告底部項目。

@@ -24,6 +24,7 @@ export const reservationSchema = z.object({
   startsAt: z.string().datetime({ offset: true }),
   endsAt: z.string().datetime({ offset: true }),
   fee: z.number().int().nonnegative(),
+  paymentPreference: z.enum(["TOKEN", "CASH"]),
   cancelledAt: z.string().datetime({ offset: true }).optional(),
   qrToken: z.string().optional(),
 });
@@ -112,7 +113,7 @@ export const adminWalletTopUpResultsSchema = z.array(adminWalletTopUpResultSchem
 
 export const cashLedgerEntrySchema = z.object({
   id: z.string(),
-  kind: z.enum(["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"]),
+  kind: z.enum(["TOKEN_TOPUP", "TOKEN_REFUND", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"]),
   direction: z.enum(["INCOME", "EXPENSE"]),
   amount: z.number().int().positive(),
   userId: z.string().nullable(),

@@ -6,15 +6,13 @@ const drawerSource = readFileSync(new URL("../src/components/AdminDetailDrawer.t
 const stylesSource = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
 describe("profile and admin detail presentation", () => {
-  it("shows department and grade from the Portal profile", () => {
+  it("shows department while keeping grade out of the member-facing UI", () => {
     expect(profileSource).toContain('label="科系"');
-    expect(profileSource).toContain('label="年級"');
     expect(profileSource).toContain("me?.portal.department");
-    expect(profileSource).toContain("me?.portal.grade");
+    expect(profileSource).not.toContain('label="年級"');
     expect(drawerSource).toContain("科系");
-    expect(drawerSource).toContain("年級");
+    expect(drawerSource).not.toContain("年級");
     expect(drawerSource).toContain("user.department");
-    expect(drawerSource).toContain("user.grade");
   });
 
   it("keeps every detail drawer tall with its own scroll area", () => {

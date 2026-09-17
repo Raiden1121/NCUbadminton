@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Notification, Reservation } from "@ncu-mis-badminton/api-contract";
+import type { Reservation } from "@ncu-mis-badminton/api-contract";
 import { Link } from "react-router-dom";
-import { BadgeCheck, Bell, CalendarDays, CalendarX, Clock3, ShieldCheck, Trophy, WalletCards } from "lucide-react";
-import { getMyReservations, getNotifications, getWallet, listCompetitions } from "../lib/api-client.js";
+import { BadgeCheck, CalendarDays, CalendarX, Clock3, ShieldCheck, Trophy, WalletCards } from "lucide-react";
+import { getMyReservations, getWallet, listCompetitions } from "../lib/api-client.js";
 import { useCurrentUser } from "../lib/current-user.js";
 import { getAccountStatus } from "../lib/account-status.js";
 import { isAdminRole } from "../lib/roles.js";
@@ -31,15 +31,10 @@ function startOfCurrentWeek(now: Date): Date {
   return start;
 }
 
-function isUnread(notification: Notification): boolean {
-  return notification.readAt === null;
-}
-
 export function HomePage() {
   const { data: cached } = useCurrentUser();
   const reservationsQuery = useQuery({ queryKey: ["my-reservations"], queryFn: () => getMyReservations() });
   const walletQuery = useQuery({ queryKey: ["wallet"], queryFn: () => getWallet() });
-  const notificationsQuery = useQuery({ queryKey: ["notifications"], queryFn: () => getNotifications() });
   const competitionsQuery = useQuery({ queryKey: ["competitions"], queryFn: () => listCompetitions() });
   const accountStatus = cached ? getAccountStatus(cached) : { roleLabel: "會員", membershipLabel: "會員", membershipDetail: "登入狀態確認中" };
   const displayName = cached?.portal.chineseName || "球友";
@@ -55,7 +50,6 @@ export function HomePage() {
     return startsAt >= weekStart && startsAt < weekEnd;
   });
   const waitlistedCount = activeReservations.filter((reservation) => reservation.status === "WAITLISTED").length;
-  const notices = notificationsQuery.data?.slice(0, 2) ?? [];
 
   return (
     <div className="page-stack">
@@ -100,15 +94,9 @@ export function HomePage() {
         </article>
       </section>
 
-      <section className="content-grid">
-        <article className="panel schedule-panel">
-          <div className="panel-heading"><div><span className="eyebrow">UPCOMING</span><h3>近期場次</h3></div><Link className="text-link" to="/reservations">查看全部 →</Link></div>
-          {upcomingReservations.length === 0 ? <div className="empty-state"><span className="empty-icon" aria-hidden="true"><CalendarX size={24} /></span><strong>目前沒有預約</strong><p>找到喜歡的場次，就從這裡加入吧。</p><Link className="button button-secondary" to="/reservations">瀏覽可預約場次</Link></div> : <div className="home-reservation-list">{upcomingReservations.slice(0, 3).map((reservation) => <div className="home-reservation-item" key={reservation.id}><div><strong>{formatReservationTime(reservation)}</strong><span>{reservation.status === "WAITLISTED" ? `候補第 ${reservation.waitlistPosition ?? "—"} 位` : "已確認"} · NT$ {reservation.fee}</span></div><Link className="text-link" to="/reservations">管理 →</Link></div>)}</div>}
-        </article>
-        <article className="panel notice-panel">
-          <div className="panel-heading"><div><span className="eyebrow">CLUB NEWS</span><h3>社團公告</h3></div><span className="new-badge">NEW</span></div>
-          {notices.length === 0 ? <div className="empty-state compact-empty"><span className="empty-icon" aria-hidden="true"><Bell size={24} /></span><strong>目前沒有公告</strong><p>新的社團消息會顯示在這裡。</p></div> : notices.map((notice) => <div className="notice-item" key={notice.id}><span className="notice-date">{dateFormatter.format(new Date(notice.createdAt))}</span><div><strong>{notice.title}</strong><p>{notice.body}</p>{isUnread(notice) && <span className="unread-label">未讀</span>}</div></div>)}
-        </article>
+      <section className="panel schedule-panel">
+        <div className="panel-heading"><div><span className="eyebrow">UPCOMING</span><h3>近期場次</h3></div><Link className="text-link" to="/reservations">查看全部 →</Link></div>
+        {upcomingReservations.length === 0 ? <div className="empty-state"><span className="empty-icon" aria-hidden="true"><CalendarX size={24} /></span><strong>目前沒有預約</strong><p>找到喜歡的場次，就從這裡加入吧。</p><Link className="button button-secondary" to="/reservations">瀏覽可預約場次</Link></div> : <div className="home-reservation-list">{upcomingReservations.slice(0, 3).map((reservation) => <div className="home-reservation-item" key={reservation.id}><div><strong>{formatReservationTime(reservation)}</strong><span>{reservation.status === "WAITLISTED" ? `候補第 ${reservation.waitlistPosition ?? "—"} 位` : "已確認"} · NT$ {reservation.fee}</span></div><Link className="text-link" to="/reservations">管理 →</Link></div>)}</div>}
       </section>
 
       <section className="panel competition-preview-panel">

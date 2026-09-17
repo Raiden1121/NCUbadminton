@@ -90,6 +90,9 @@ export function createAccountingApplication(input: { store: AccountingStore; tok
       if (!value.idempotencyKey.trim()) {
         throw new AppError({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED", message: "缺少冪等請求識別碼。" });
       }
+      if (value.kind === "TOKEN_REFUND") {
+        throw new AppError({ statusCode: 400, code: "CASH_KIND_MANAGED", message: "Token 退款只能透過會員 Token 退款功能處理。" });
+      }
       if (value.kind === "TOKEN_TOPUP") {
         if (!value.userId) {
           throw new AppError({ statusCode: 400, code: "CASH_MEMBER_REQUIRED", message: "Token 加值需要選擇會員。" });
@@ -123,6 +126,9 @@ export function createAccountingApplication(input: { store: AccountingStore; tok
         if (!value.reason.trim()) throw new AppError({ statusCode: 400, code: "CASH_REASON_REQUIRED", message: "更正帳務需要填寫原因。" });
         if (!isCashLedgerKind(value.replacement.kind) || !Number.isInteger(value.replacement.amount) || value.replacement.amount <= 0) {
           throw new AppError({ statusCode: 400, code: "CASH_ENTRY_INVALID", message: "更正帳務資料不正確。" });
+        }
+        if (value.replacement.kind === "TOKEN_REFUND") {
+          throw new AppError({ statusCode: 400, code: "CASH_KIND_MANAGED", message: "Token 退款只能透過會員 Token 退款功能處理。" });
         }
         if (value.replacement.kind === "TOKEN_TOPUP" && !value.replacement.userId) {
           throw new AppError({ statusCode: 400, code: "CASH_MEMBER_REQUIRED", message: "Token 加值需要選擇會員。" });

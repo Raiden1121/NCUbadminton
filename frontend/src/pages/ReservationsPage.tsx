@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CourtSession, Reservation } from "@ncu-mis-badminton/api-contract";
-import { ApiClientError, cancelReservation, createReservation, getCourtSessions, getMyReservations } from "../lib/api-client.js";
+import { ApiClientError, cancelReservation, createReservation, getCourtSessions, getMyReservations, type ReservationPaymentPreference } from "../lib/api-client.js";
+import { ReservationPaymentDialog } from "../components/ReservationPaymentDialog.js";
+import { ReservationQrDialog } from "../components/ReservationQrDialog.js";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
   month: "numeric",
@@ -46,6 +49,8 @@ function reservationStatusLabel(reservation: Reservation): string {
 
 export function ReservationsPage() {
   const queryClient = useQueryClient();
+  const [paymentSession, setPaymentSession] = useState<CourtSession | null>(null);
+  const [qrReservation, setQrReservation] = useState<Reservation | null>(null);
   const sessionsQuery = useQuery({
     queryKey: ["court-sessions"],
     queryFn: () => getCourtSessions(),
@@ -55,8 +60,10 @@ export function ReservationsPage() {
     queryFn: () => getMyReservations(),
   });
   const reserveMutation = useMutation({
-    mutationFn: (sessionId: string) => createReservation(sessionId),
-    onSuccess: async () => {
+    mutationFn: ({ sessionId, paymentPreference }: { sessionId: string; paymentPreference: ReservationPaymentPreference }) => createReservation(sessionId, paymentPreference),
+    onSuccess: async (reservation) => {
+      setPaymentSession(null);
+      setQrReservation(reservation);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["court-sessions"] }),
         queryClient.invalidateQueries({ queryKey: ["my-reservations"] }),
@@ -75,6 +82,10 @@ export function ReservationsPage() {
   const activeReservations = reservationsQuery.data?.filter(
     (reservation) => reservation.status === "CONFIRMED" || reservation.status === "WAITLISTED",
   ) ?? [];
+
+  function reserve(session: CourtSession, paymentPreference: ReservationPaymentPreference) {
+    reserveMutation.mutate({ sessionId: session.id, paymentPreference });
+  }
 
   return (
     <div className="page-stack">
@@ -100,16 +111,14 @@ export function ReservationsPage() {
               <div className="my-reservation-item" key={reservation.id}>
                 <div>
                   <strong>{formatReservationTime(reservation)}</strong>
-                  <span>{reservationStatusLabel(reservation)} · {formatFee(reservation.fee)}</span>
+                  <span>{reservationStatusLabel(reservation)} · {formatFee(reservation.fee)} · {reservation.paymentPreference === "CASH" ? "現金付款" : "Token 付款"}</span>
                 </div>
-                <button
-                  className="button button-quiet"
-                  type="button"
-                  disabled={cancelMutation.isPending}
-                  onClick={() => cancelMutation.mutate(reservation.id)}
-                >
-                  {cancelMutation.isPending ? "處理中…" : "取消"}
-                </button>
+                <div className="reservation-actions">
+                  {reservation.qrToken && <button className="button button-secondary" type="button" onClick={() => setQrReservation(reservation)}>顯示 QR</button>}
+                  <button className="button button-quiet" type="button" disabled={cancelMutation.isPending} onClick={() => cancelMutation.mutate(reservation.id)}>
+                    {cancelMutation.isPending ? "處理中…" : "取消"}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -140,16 +149,19 @@ export function ReservationsPage() {
                     className={`button ${reservation ? "button-secondary" : "button-primary"} button-wide`}
                     type="button"
                     disabled={Boolean(reservation) || reserveMutation.isPending}
-                    onClick={() => reserveMutation.mutate(session.id)}
+                    onClick={() => setPaymentSession(session)}
                   >
-                    {reservation ? reservationStatusLabel(reservation) : reserveMutation.isPending ? "送出中…" : "加入預約"}
+                    {reservation ? reservationStatusLabel(reservation) : "加入預約"}
                   </button>
+                  {reservation?.qrToken && <button className="button button-quiet button-wide" type="button" onClick={() => setQrReservation(reservation)}>查看報到 QR</button>}
                 </article>
               );
             })}
           </div>
         )}
       </section>
+      {paymentSession && <ReservationPaymentDialog pending={reserveMutation.isPending} onConfirm={(paymentPreference) => reserve(paymentSession, paymentPreference)} onClose={() => setPaymentSession(null)} />}
+      {qrReservation && <ReservationQrDialog reservation={qrReservation} onClose={() => setQrReservation(null)} />}
     </div>
   );
 }

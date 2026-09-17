@@ -37,6 +37,7 @@ enum CashLedgerDirection {
 
 enum CashLedgerKind {
   TOKEN_TOPUP
+  TOKEN_REFUND
   BALL_PURCHASE
   COURT_RENTAL
   OTHER_INCOME
@@ -71,6 +72,11 @@ enum PaymentMethod {
   TOKEN
   CASH
   ADMIN_EXEMPT
+}
+
+enum PaymentPreference {
+  TOKEN
+  CASH
 }
 
 enum WalletTransactionType {
@@ -262,15 +268,17 @@ model CourtSession {
 }
 
 model BookingGroup {
-  id           String        @id @default(uuid()) @db.Uuid
-  userId       String        @db.Uuid
-  qrTokenHash  String        @unique
-  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime      @updatedAt @db.Timestamptz(6)
-  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  reservations Reservation[]
-  payments     Payment[]
-  checkIns     CheckIn[]
+  id                   String            @id @default(uuid()) @db.Uuid
+  userId               String            @db.Uuid
+  qrTokenHash          String            @unique
+  qrTokenCiphertext    String?
+  paymentPreference    PaymentPreference @default(TOKEN)
+  createdAt            DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime          @updatedAt @db.Timestamptz(6)
+  user                 User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reservations         Reservation[]
+  payments             Payment[]
+  checkIns             CheckIn[]
 
   @@index([userId, createdAt])
 }

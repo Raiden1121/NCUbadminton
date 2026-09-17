@@ -30,6 +30,12 @@ function toView(row: CashLedgerRow): CashLedgerEntryView {
 
 type Transaction = Prisma.TransactionClient;
 
+function walletDeltaForCashEntry(kind: CashLedgerEntryView["kind"], amount: number): number {
+  if (kind === "TOKEN_TOPUP") return -amount;
+  if (kind === "TOKEN_REFUND") return amount;
+  return 0;
+}
+
 async function applyWalletDelta(input: {
   tx: Transaction;
   userId: string;
@@ -42,7 +48,7 @@ async function applyWalletDelta(input: {
   const wallet = await input.tx.wallet.findUnique({ where: { userId: input.userId } });
   if (!wallet) throw new AppError({ statusCode: 404, code: "WALLET_NOT_FOUND", message: "找不到會員錢包。" });
   const nextBalance = wallet.balance + input.amount;
-  if (nextBalance < 0) throw new AppError({ statusCode: 409, code: "WALLET_CORRECTION_INSUFFICIENT_BALANCE", message: "會員目前 Token 餘額不足，不能作廢或更正這筆加值。" });
+  if (nextBalance < 0) throw new AppError({ statusCode: 409, code: "WALLET_CORRECTION_INSUFFICIENT_BALANCE", message: "會員目前 Token 餘額不足，不能完成這筆錢包調整。" });
   await input.tx.wallet.update({ where: { id: wallet.id }, data: { balance: nextBalance } });
   await input.tx.walletTransaction.create({
     data: {
@@ -133,13 +139,14 @@ export class PrismaAccountingStore implements AccountingStore {
       if (!existing) throw new AppError({ statusCode: 404, code: "CASH_ENTRY_NOT_FOUND", message: "找不到現金帳。" });
       if (existing.status === "VOIDED") return toView(existing);
 
-      if (existing.kind === "TOKEN_TOPUP" && existing.userId) {
+      const walletDelta = existing.userId ? walletDeltaForCashEntry(existing.kind, existing.amount) : 0;
+      if (walletDelta !== 0 && existing.userId) {
         await applyWalletDelta({
           tx,
           userId: existing.userId,
-          amount: -existing.amount,
+          amount: walletDelta,
           operatorAdminId: input.actorAdminId,
-          reason: `作廢現金帳：${input.reason}`,
+          reason: (existing.kind === "TOKEN_REFUND" ? "作廢 Token 退款：" : "作廢 Token 加值：") + input.reason,
           idempotencyKey: `cash-void:${existing.id}`,
         });
       }
@@ -180,13 +187,14 @@ export class PrismaAccountingStore implements AccountingStore {
       }
       if (existing.status === "VOIDED") throw new AppError({ statusCode: 409, code: "CASH_ENTRY_ALREADY_VOIDED", message: "這筆現金帳已經作廢，不能再次更正。" });
 
-      if (existing.kind === "TOKEN_TOPUP" && existing.userId) {
+      const existingWalletDelta = existing.userId ? walletDeltaForCashEntry(existing.kind, existing.amount) : 0;
+      if (existingWalletDelta !== 0 && existing.userId) {
         await applyWalletDelta({
           tx,
           userId: existing.userId,
-          amount: -existing.amount,
+          amount: existingWalletDelta,
           operatorAdminId: input.actorAdminId,
-          reason: `更正現金帳：${input.reason}`,
+          reason: (existing.kind === "TOKEN_REFUND" ? "更正 Token 退款：" : "更正 Token 加值：") + input.reason,
           idempotencyKey: `cash-correction-reverse:${existing.id}:${input.replacement.idempotencyKey}`,
         });
       }

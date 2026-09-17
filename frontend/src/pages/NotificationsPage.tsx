@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellOff, CheckCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, BellOff, CheckCheck, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import {
   ApiClientError,
   deleteAllNotifications,
@@ -21,6 +22,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function NotificationsPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const notificationsQuery = useQuery({
     queryKey: ["notifications"],
@@ -61,11 +63,19 @@ export function NotificationsPage() {
     if (window.confirm("確定要刪除全部社團通知嗎？刪除後無法復原。")) deleteAllMutation.mutate();
   }
 
+  function goBack() {
+    if (window.history.length > 1) navigate(-1);
+    else navigate("/");
+  }
+
   return (
     <div className="page-stack narrow-page">
       <section className="page-heading">
         <div><span className="eyebrow">CLUB NOTIFICATIONS</span><h2>社團通知</h2><p>預約異動、重要公告與會員服務訊息都會保留在這裡。</p></div>
-        {notificationsQuery.isSuccess && notifications.length > 0 && <div className="notification-actions"><button className="button button-quiet" type="button" disabled={readAllMutation.isPending || unreadCount === 0} onClick={() => readAllMutation.mutate()}><CheckCheck aria-hidden="true" size={16} />{readAllMutation.isPending ? "處理中…" : "全部已讀"}</button><button className="button button-quiet button-danger-quiet" type="button" disabled={deleteAllMutation.isPending} onClick={confirmDeleteAll}><Trash2 aria-hidden="true" size={16} />{deleteAllMutation.isPending ? "刪除中…" : "全部刪除"}</button></div>}
+        <div className="notification-heading-actions">
+          <button className="button button-secondary notification-back" type="button" onClick={goBack}><ArrowLeft aria-hidden="true" size={16} />返回</button>
+          {notificationsQuery.isSuccess && notifications.length > 0 && <div className="notification-actions"><button className="button button-quiet" type="button" disabled={readAllMutation.isPending || unreadCount === 0} onClick={() => readAllMutation.mutate()}><CheckCheck aria-hidden="true" size={16} />{readAllMutation.isPending ? "處理中…" : "全部已讀"}</button><button className="button button-quiet button-danger-quiet" type="button" disabled={deleteAllMutation.isPending} onClick={confirmDeleteAll}><Trash2 aria-hidden="true" size={16} />{deleteAllMutation.isPending ? "刪除中…" : "全部刪除"}</button></div>}
+        </div>
       </section>
 
       {(readMutation.isError || readAllMutation.isError || deleteMutation.isError || deleteAllMutation.isError) && <div className="inline-error" role="alert">{errorMessage(readMutation.error ?? readAllMutation.error ?? deleteMutation.error ?? deleteAllMutation.error)}</div>}

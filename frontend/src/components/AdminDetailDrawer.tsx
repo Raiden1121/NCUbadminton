@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { useEffect } from "react";
 import type { AdminDashboardDetails, AdminSessionDetails } from "@ncu-mis-badminton/api-contract";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
@@ -11,6 +12,11 @@ function formatTimeRange(startsAt: string, endsAt: string): string {
 
 function roleLabel(role: string): string {
   return ({ MEMBER: "會員", ADMIN: "管理員", SUPER_ADMIN: "最高管理員" } as Record<string, string>)[role] ?? role;
+}
+
+function membershipLabel(user: { role: string; membershipTier: string }): string {
+  if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") return roleLabel(user.role);
+  return `${roleLabel(user.role)} · ${user.membershipTier === "PREMIUM" ? "Premium" : "一般會員"}`;
 }
 
 function reservationStatusLabel(status: string): string {
@@ -34,6 +40,16 @@ interface AdminDetailDrawerProps {
 
 export function AdminDetailDrawer({ section, details, sessionDetails, isLoading, errorMessage, onClose }: AdminDetailDrawerProps) {
   const open = Boolean(section || sessionDetails);
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const body = document.body;
+    const previousOverflow = body.style.overflow;
+    body.style.overflow = "hidden";
+    return () => {
+      body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
   if (!open) return null;
 
   const title = sessionDetails
@@ -58,7 +74,7 @@ export function AdminDetailDrawer({ section, details, sessionDetails, isLoading,
 
 function DashboardDetailContent({ details }: { details: AdminDashboardDetails }) {
   if (details.section === "USERS") {
-    return <div className="drawer-list">{details.users.length === 0 ? <p className="drawer-empty">目前沒有會員資料。</p> : details.users.map((user) => <div className="drawer-list-item" key={user.id}><div><strong>{user.chineseName || user.displayName || "未命名會員"}</strong><span>{roleLabel(user.role)} · {user.membershipTier === "PREMIUM" ? "Premium" : "一般會員"}</span><span>科系：{user.department || "未提供"} · 年級：{user.grade || "未提供"}</span><small>{user.email || "未提供 Email"}</small></div><span className="count-badge">{roleLabel(user.role)}</span></div>)}</div>;
+    return <div className="drawer-list">{details.users.length === 0 ? <p className="drawer-empty">目前沒有會員資料。</p> : details.users.map((user) => <div className="drawer-list-item" key={user.id}><div><strong>{user.chineseName || user.displayName || "未命名會員"}</strong><span>{membershipLabel(user)}</span><span>科系：{user.department || "未提供"}</span><small>{user.email || "未提供 Email"}</small></div><span className="count-badge">{roleLabel(user.role)}</span></div>)}</div>;
   }
   if (details.section === "RESERVATIONS") {
     return <div className="drawer-list">{details.reservations.length === 0 ? <p className="drawer-empty">目前沒有有效預約或候補。</p> : details.reservations.map((reservation) => <div className="drawer-list-item" key={reservation.id}><div><strong>{reservation.userName}</strong><span>{formatTimeRange(reservation.startsAt, reservation.endsAt)} · {reservationStatusLabel(reservation.status)}</span><small>{reservation.rank ? `第 ${reservation.rank} 順位` : reservation.waitlistPosition ? `候補第 ${reservation.waitlistPosition} 位` : "未排名"} · NT$ {reservation.fee}</small></div><span className="count-badge">{reservationStatusLabel(reservation.status)}</span></div>)}</div>;

@@ -198,6 +198,7 @@ export const openApiDocument = {
         tags: ["reservations"],
         security: sessionSecurity,
         parameters: [csrfHeader, { $ref: "#/components/parameters/Id" }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/ReservationCreate" } } } },
         responses: { "201": { $ref: "#/components/responses/CreatedReservation" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
@@ -281,7 +282,15 @@ export const openApiDocument = {
         security: sessionSecurity,
         parameters: [csrfHeader, idempotencyHeader, { $ref: "#/components/parameters/UserId" }],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WalletTopUp" } } } },
-        responses: { "200": { $ref: "#/components/responses/Wallet" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
+        responses: { "200": { $ref: "#/components/responses/Wallet" }, "400": apiErrorResponse, "401": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/wallets/{userId}": {
+      get: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [{ $ref: "#/components/parameters/UserId" }],
+        responses: { "200": { $ref: "#/components/responses/Wallet" }, "401": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
       },
     },
     "/api/v1/admin/wallets/topup": {
@@ -290,7 +299,16 @@ export const openApiDocument = {
         security: sessionSecurity,
         parameters: [csrfHeader, idempotencyHeader],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WalletBatchTopUp" } } } },
-        responses: { "200": { description: "Atomic top-up result for each member", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/WalletBatchTopUpResult" } } } } }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+        responses: { "200": { description: "Atomic top-up result for each member", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/WalletBatchTopUpResult" } } } } }, "400": apiErrorResponse, "401": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
+    "/api/v1/admin/wallets/refund": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, idempotencyHeader],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/WalletBatchRefund" } } } },
+        responses: { "200": { description: "Atomic refund result for each member", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/WalletBatchTopUpResult" } } } } }, "400": apiErrorResponse, "401": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
     "/api/v1/admin/check-ins": {
@@ -625,7 +643,7 @@ export const openApiDocument = {
         required: ["id", "kind", "direction", "amount", "userId", "description", "occurredAt", "operatorAdminId", "status", "voidedAt", "voidedById", "voidReason", "replacementOfId"],
         properties: {
           id: { type: "string", format: "uuid" },
-          kind: { type: "string", enum: ["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] },
+          kind: { type: "string", enum: ["TOKEN_TOPUP", "TOKEN_REFUND", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] },
           direction: { type: "string", enum: ["INCOME", "EXPENSE"] },
           amount: { type: "integer", minimum: 1 },
           userId: { type: "string", format: "uuid", nullable: true },
@@ -700,7 +718,7 @@ export const openApiDocument = {
       },
       Reservation: {
         type: "object",
-        required: ["id", "bookingGroupId", "courtSessionId", "status", "rank", "waitlistPosition", "startsAt", "endsAt", "fee"],
+        required: ["id", "bookingGroupId", "courtSessionId", "status", "rank", "waitlistPosition", "startsAt", "endsAt", "fee", "paymentPreference"],
         properties: {
           id: { type: "string", format: "uuid" },
           bookingGroupId: { type: "string", format: "uuid" },
@@ -711,8 +729,9 @@ export const openApiDocument = {
           startsAt: { type: "string", format: "date-time" },
           endsAt: { type: "string", format: "date-time" },
           fee: { type: "integer", minimum: 0 },
+          paymentPreference: { type: "string", enum: ["TOKEN", "CASH"] },
           cancelledAt: { type: "string", format: "date-time" },
-          qrToken: { type: "string", description: "Returned only by a successful reservation creation response" },
+          qrToken: { type: "string", description: "Returned only to the authenticated owner on reservation create/list responses" },
         },
       },
       CreatedReservation: {
@@ -720,6 +739,11 @@ export const openApiDocument = {
           { $ref: "#/components/schemas/Reservation" },
           { type: "object", required: ["qrToken"], properties: { qrToken: { type: "string", minLength: 1 } } },
         ],
+      },
+      ReservationCreate: {
+        type: "object",
+        required: ["paymentPreference"],
+        properties: { paymentPreference: { type: "string", enum: ["TOKEN", "CASH"] } },
       },
       SessionCreate: {
         type: "object",
@@ -750,8 +774,9 @@ export const openApiDocument = {
         properties: { balance: { type: "integer", minimum: 0 }, transactions: { type: "array", items: { $ref: "#/components/schemas/WalletTransaction" } } },
       },
       WalletTopUp: { type: "object", required: ["amount"], properties: { amount: { type: "integer", minimum: 1, maximum: 1000000 }, reason: { type: "string", maxLength: 200 } } },
-      WalletBatchTopUp: { type: "object", required: ["userIds", "amount"], properties: { userIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", maxLength: 100 } }, amount: { type: "integer", minimum: 1, maximum: 1000000 }, reason: { type: "string", maxLength: 200 } } },
-      WalletBatchTopUpResult: { type: "object", required: ["userId", "wallet"], properties: { userId: { type: "string" }, wallet: { $ref: "#/components/schemas/Wallet" } } },
+      WalletBatchTopUp: { type: "object", required: ["userIds", "amount"], properties: { userIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", format: "uuid" } }, amount: { type: "integer", minimum: 1, maximum: 1000000 }, reason: { type: "string", maxLength: 200 } } },
+      WalletBatchRefund: { type: "object", required: ["userIds", "amount"], properties: { userIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", format: "uuid" } }, amount: { type: "integer", minimum: 1, maximum: 1000000 } } },
+      WalletBatchTopUpResult: { type: "object", required: ["userId", "wallet"], properties: { userId: { type: "string", format: "uuid" }, wallet: { $ref: "#/components/schemas/Wallet" } } },
       CheckIn: {
         type: "object",
         required: ["qrToken"],

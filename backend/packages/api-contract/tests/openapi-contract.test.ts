@@ -6,6 +6,8 @@ describe("OpenAPI contract", () => {
     expect(openApiDocument.paths["/api/v1/admin/court-sessions"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/wallets/{userId}/topup"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/wallets/topup"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/wallets/{userId}"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/wallets/refund"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/premium-codes"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/premium-codes/{codeId}"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/users"]).toBeDefined();
@@ -20,6 +22,7 @@ describe("OpenAPI contract", () => {
     expect(openApiDocument.paths["/api/v1/admin/competitions/{competitionId}"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/dashboard/details"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/court-sessions/{id}/details"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/court-sessions/{id}/reservations"].post.requestBody.required).toBe(true);
     expect(openApiDocument.paths["/api/v1/admin/users/{userId}/activity"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/audit-logs"]).toBeDefined();
     expect(openApiDocument.paths["/internal/jobs/cleanup"]).toBeDefined();
@@ -30,6 +33,8 @@ describe("OpenAPI contract", () => {
     expect(schemas.ApiError.properties.error.properties.details).toBeDefined();
     expect(schemas.CourtSession.required).toEqual(expect.arrayContaining(["id", "startsAt", "endsAt", "capacity", "pricing", "status"]));
     expect(schemas.Reservation.required).toEqual(expect.arrayContaining(["id", "courtSessionId", "status", "rank", "waitlistPosition"]));
+    expect(schemas.Reservation.required).toContain("paymentPreference");
+    expect(schemas.ReservationCreate.required).toEqual(["paymentPreference"]);
     expect(schemas.CreatedReservation.allOf[1].required).toContain("qrToken");
     expect(schemas.Wallet.properties.transactions).toBeDefined();
     expect(schemas.AdminUser.required).toEqual(expect.arrayContaining(["id", "role", "membershipTier", "chineseName"]));
@@ -43,6 +48,7 @@ describe("OpenAPI contract", () => {
     expect(schemas.WalletBatchTopUp.properties.userIds.uniqueItems).toBe(true);
     expect(schemas.AdminDashboard.required).toEqual(expect.arrayContaining(["accounting", "recentSessions", "recentCompetitions"]));
     expect(schemas.CashSummary.properties.entries).toBeDefined();
+    expect(schemas.CashLedgerEntry.properties.kind.enum).toContain("TOKEN_REFUND");
     expect(schemas.CashLedgerEntry.required).toEqual(expect.arrayContaining(["status", "voidedAt", "voidedById", "voidReason", "replacementOfId"]));
     expect(schemas.AdminDashboardDetails.properties.sessions).toBeDefined();
     expect(schemas.AdminSessionDetails.properties.payments).toBeDefined();

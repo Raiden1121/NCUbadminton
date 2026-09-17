@@ -19,4 +19,11 @@ describe("account status presentation", () => {
       membership: { tier: "PREMIUM", expiresAt: "2026-10-15T00:00:00.000Z" },
     })).toMatchObject({ roleLabel: "會員", membershipLabel: "Premium 會員" });
   });
+
+  it("shows Portal as the Premium membership boundary when no expiry is stored", () => {
+    expect(getAccountStatus({
+      role: "MEMBER",
+      membership: { tier: "PREMIUM", expiresAt: null },
+    })).toMatchObject({ membershipDetail: "依 Portal 會員資格有效" });
+  });
 });

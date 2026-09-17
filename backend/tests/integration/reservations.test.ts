@@ -78,6 +78,7 @@ const reservation: ReservationView = {
   startsAt: session.startsAt,
   endsAt: session.endsAt,
   fee: 120,
+  paymentPreference: "TOKEN",
   qrToken: "qr-once",
 };
 
@@ -197,8 +198,19 @@ describe("reservation API", () => {
     expect(response.json().error.code).toBe("ORIGIN_INVALID");
   });
 
-  it("returns reservation rank and one-time QR after a reservation", async () => {
-    app = await buildApp({ config, auth: createAuth(), reservations: createReservations() });
+  it("returns reservation rank, payment preference, and QR after a reservation", async () => {
+    let received: unknown;
+    app = await buildApp({
+      config,
+      auth: createAuth(),
+      reservations: {
+        ...createReservations(),
+        reserve: async (input) => {
+          received = input;
+          return reservation;
+        },
+      },
+    });
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/court-sessions/${session.id}/reservations`,
@@ -207,10 +219,49 @@ describe("reservation API", () => {
         origin: config.FRONTEND_URL,
         "x-csrf-token": "csrf",
       },
+      payload: { paymentPreference: "CASH" },
     });
 
     expect(response.statusCode).toBe(201);
-    expect(response.json()).toMatchObject({ id: reservation.id, status: "CONFIRMED", rank: 1, qrToken: "qr-once" });
+    expect(response.json()).toMatchObject({ id: reservation.id, status: "CONFIRMED", rank: 1, qrToken: "qr-once", paymentPreference: "TOKEN" });
+    expect(received).toEqual({ userId: "user-1", courtSessionId: session.id, paymentPreference: "CASH" });
+  });
+
+  it("requires a payment preference before creating a reservation", async () => {
+    let reserveCalled = false;
+    app = await buildApp({
+      config,
+      auth: createAuth(),
+      reservations: {
+        ...createReservations(),
+        reserve: async () => {
+          reserveCalled = true;
+          return reservation;
+        },
+      },
+    });
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/court-sessions/${session.id}/reservations`,
+      headers: {
+        cookie: "ncu_mis_session=session; ncu_mis_csrf=csrf",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf",
+      },
+      payload: {},
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("VALIDATION_ERROR");
+    expect(reserveCalled).toBe(false);
+  });
+
+  it("returns the owner QR and saved payment preference from the reservation list", async () => {
+    app = await buildApp({ config, auth: createAuth(), reservations: createReservations() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/me/reservations", headers: { cookie: "ncu_mis_session=session" } });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject([{ id: reservation.id, qrToken: "qr-once", paymentPreference: "TOKEN" }]);
   });
 
   it("does not let an admin create a member reservation", async () => {

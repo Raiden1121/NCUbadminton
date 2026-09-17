@@ -74,7 +74,7 @@ npm run dev:web
 3. Portal 回到 `/api/v1/auth/portal/callback?code=...&state=...`。
 4. 後端以 Basic Auth 呼叫 token endpoint，再以 Bearer access token 呼叫 user info endpoint。
 5. 只擷取 `id`、`identifier`、`chineseName`、`studentId`、`academyRecords`、`facultyRecords`、`email`；選填資料缺少時保存 `null`。完整 raw Portal payload、access token、secret 不落庫也不寫入 log。
-6. 從 `academy-records`／`faculty-records` 的可辨識畢業日期同步 `expectedGraduationAt`；支援 ISO、斜線與民國年日期。缺少或互相矛盾時保存 `null`，不阻止登入。
+6. 若 `academy-records`／`faculty-records` 含有可辨識畢業日期，可同步 `expectedGraduationAt` 作為相容性資料；支援 ISO、斜線與民國年日期。缺少或互相矛盾時保存 `null`，不阻止登入，也不以該欄位限制 Premium。
 7. `/api/v1/me` 與 Admin 會員明細會從已保存的 Portal records 整理 `department`／`grade`；無法辨識時回傳 `null`，不新增另一份個人資料欄位，也不保存未列入白名單的 raw payload。
 8. 依 `(provider, portalId)` upsert `users`、`portal_identities`、`memberships` 與 wallet。首次登入建立 `MEMBER + NORMAL`，既有帳號保留原角色與會員級別，只同步 Portal 欄位。
 9. 建立最長 24 小時的 opaque session，資料庫只保存 token hash 與 CSRF token hash，瀏覽器收到 HttpOnly session cookie 與可讀 CSRF cookie。

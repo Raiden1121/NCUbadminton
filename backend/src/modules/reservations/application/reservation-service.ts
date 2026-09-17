@@ -3,6 +3,7 @@ import type { CourtSessionPricing } from "../domain/pricing.js";
 
 export type CourtSessionStatus = "OPEN" | "CANCELLED";
 export type ReservationStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED" | "CHECKED_IN" | "NO_SHOW" | "SESSION_CANCELLED";
+export type ReservationPaymentPreference = "TOKEN" | "CASH";
 
 export interface CourtSessionView {
   id: string;
@@ -24,6 +25,7 @@ export interface ReservationView {
   startsAt: Date;
   endsAt: Date;
   fee: number;
+  paymentPreference: ReservationPaymentPreference;
   cancelledAt?: Date;
   qrToken?: string;
 }
@@ -40,7 +42,7 @@ export interface ReservationApplication {
   listMyReservations(userId: string): Promise<ReservationView[]>;
   createSession(input: CourtSessionInput): Promise<CourtSessionView>;
   createSessions(input: CourtSessionInput): Promise<CourtSessionView[]>;
-  reserve(input: { userId: string; courtSessionId: string }): Promise<ReservationView>;
+  reserve(input: { userId: string; courtSessionId: string; paymentPreference: ReservationPaymentPreference }): Promise<ReservationView>;
   cancel(input: { userId: string; reservationId: string; reason?: string }): Promise<ReservationView>;
   joinAdminParticipation(input: { courtSessionId: string; adminUserId: string }): Promise<void>;
   cancelAdminParticipation(input: { courtSessionId: string; adminUserId: string }): Promise<void>;

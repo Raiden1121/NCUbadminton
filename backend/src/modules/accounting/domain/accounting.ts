@@ -1,4 +1,4 @@
-export const CASH_LEDGER_KINDS = ["TOKEN_TOPUP", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] as const;
+export const CASH_LEDGER_KINDS = ["TOKEN_TOPUP", "TOKEN_REFUND", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] as const;
 export type CashLedgerKind = (typeof CASH_LEDGER_KINDS)[number];
 
 export const CASH_LEDGER_DIRECTIONS = ["INCOME", "EXPENSE"] as const;

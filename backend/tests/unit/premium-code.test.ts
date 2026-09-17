@@ -9,7 +9,7 @@ import {
   premiumPeriod,
   redeemPremiumCode,
 } from "../../src/modules/membership/domain/premium-code.js";
-import { createMembershipApplication } from "../../src/modules/membership/application/membership-service.js";
+import { createMembershipApplication, premiumSnapshotFromMembership } from "../../src/modules/membership/application/membership-service.js";
 
 describe("premium code domain", () => {
   it("creates a bounded batch of membership codes", async () => {
@@ -111,6 +111,16 @@ describe("premium code domain", () => {
     });
   });
 
+  it("returns an active Premium snapshot without a platform expiry", () => {
+    const now = new Date("2026-09-16T00:00:00.000Z");
+    expect(premiumSnapshotFromMembership({
+      tier: "PREMIUM",
+      premiumExpiresAt: null,
+      expectedGraduationAt: null,
+      now,
+    })).toEqual({ tier: "PREMIUM", expiresAt: null, expectedGraduationAt: null });
+  });
+
   it("caps a redeemed period at the expected graduation date", () => {
     const now = new Date("2026-09-15T00:00:00.000Z");
     expect(
@@ -142,7 +152,7 @@ describe("premium code domain", () => {
       },
     });
 
-    expect(result.premiumExpiresAt.toISOString()).toBe("2026-10-15T00:00:00.000Z");
+    expect(result.premiumExpiresAt).toEqual(new Date("2026-10-15T00:00:00.000Z"));
     expect(received).toEqual({ codeHash: hashPremiumCode("NCU-DEMO", "test-pepper"), userId: "user-1", now });
   });
 

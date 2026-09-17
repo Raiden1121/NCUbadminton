@@ -34,6 +34,9 @@ const member = {
   portal: { identifier: "ray", chineseName: "陳宇睿", studentId: null, academyRecords: null, facultyRecords: null, department: null, grade: null, email: null },
 };
 
+const memberUuid1 = "00000000-0000-4000-8000-000000000001";
+const memberUuid2 = "00000000-0000-4000-8000-000000000002";
+
 function auth(role: "MEMBER" | "ADMIN" | "SUPER_ADMIN" = "MEMBER"): AuthApplication {
   return {
     beginPortalLogin: async () => ({ authorizationUrl: "https://portal.example", stateCookie: "state" }),
@@ -158,7 +161,7 @@ describe("wallet and notification API", () => {
     app = await buildApp({ config, auth: auth("ADMIN"), wallet: walletApp() });
     const response = await app.inject({
       method: "POST",
-      url: "/api/v1/admin/wallets/user-1/topup",
+      url: `/api/v1/admin/wallets/${memberUuid1}/topup`,
       headers: { ...csrfHeaders, "idempotency-key": "topup-1" },
       payload: { amount: 100, reason: "現金入帳" },
     });
@@ -180,12 +183,55 @@ describe("wallet and notification API", () => {
       method: "POST",
       url: "/api/v1/admin/wallets/topup",
       headers: { ...csrfHeaders, "idempotency-key": "batch-topup-1" },
-      payload: { userIds: ["user-1", "user-2"], amount: 100, reason: "社團現金加值" },
+      payload: { userIds: [memberUuid1, memberUuid2], amount: 100, reason: "社團現金加值" },
     });
     expect(response.statusCode).toBe(200);
-    expect(received).toEqual({ userIds: ["user-1", "user-2"], amount: 100, operatorAdminId: "user-1", idempotencyKey: "batch-topup-1", reason: "社團現金加值" });
+    expect(received).toEqual({ userIds: [memberUuid1, memberUuid2], amount: 100, operatorAdminId: "user-1", idempotencyKey: "batch-topup-1", reason: "社團現金加值" });
     expect(response.json()).toHaveLength(2);
-    expect(response.json()[0]).toMatchObject({ userId: "user-1", wallet: { balance: 100 } });
+    expect(response.json()[0]).toMatchObject({ userId: memberUuid1, wallet: { balance: 100 } });
+  });
+
+  it("returns a member wallet balance to an admin", async () => {
+    app = await buildApp({ config, auth: auth("ADMIN"), wallet: walletApp() });
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/admin/wallets/${memberUuid1}`,
+      headers: { cookie: "ncu_mis_session=session" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ balance: 100 });
+  });
+
+  it("supports an atomic admin wallet refund for multiple members", async () => {
+    let received: unknown;
+    const batchWallet = {
+      ...walletApp(),
+      refundMany: async (input: { userIds: string[]; amount: number; operatorAdminId: string; idempotencyKey: string }) => {
+        received = input;
+        return input.userIds.map((userId) => ({ userId, wallet: { ...wallet, balance: 70 } }));
+      },
+    };
+    app = await buildApp({ config, auth: auth("ADMIN"), wallet: batchWallet });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/wallets/refund",
+      headers: { ...csrfHeaders, "idempotency-key": "batch-refund-1" },
+      payload: { userIds: [memberUuid1, memberUuid2], amount: 30 },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(received).toEqual({ userIds: [memberUuid1, memberUuid2], amount: 30, operatorAdminId: "user-1", idempotencyKey: "batch-refund-1" });
+    expect(response.json()).toHaveLength(2);
+    expect(response.json()[0]).toMatchObject({ userId: memberUuid1, wallet: { balance: 70 } });
+  });
+
+  it("rejects malformed wallet user ids before reaching the wallet store", async () => {
+    app = await buildApp({ config, auth: auth("ADMIN"), wallet: walletApp() });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/wallets/not-a-uuid",
+      headers: { cookie: "ncu_mis_session=session" },
+    });
+    expect(response.statusCode).toBe(400);
   });
 
   it("lists in-app notifications and allows marking one read", async () => {

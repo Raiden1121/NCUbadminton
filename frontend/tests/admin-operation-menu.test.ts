@@ -11,6 +11,7 @@ describe("admin operation menu", () => {
       "competition",
       "notification",
     ]);
+    expect(ADMIN_OPERATION_TABS.find((tab) => tab.id === "token-topup")?.label).toBe("會員 Token");
   });
 
   it("creates a deep link for each operation and safely parses the selected tab", () => {

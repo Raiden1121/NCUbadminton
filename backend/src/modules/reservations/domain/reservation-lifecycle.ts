@@ -7,6 +7,21 @@ export function isActiveReservation(status: ReservationStatus): boolean {
   return ACTIVE_RESERVATION_STATUSES.includes(status);
 }
 
+export function reservationStatusNotification(input: {
+  previousStatus: ReservationStatus;
+  nextStatus: ReservationStatus;
+  isExistingReservation: boolean;
+}): { title: string; body: string } | null {
+  if (!input.isExistingReservation || input.previousStatus === input.nextStatus) return null;
+  if (input.previousStatus === "WAITLISTED" && input.nextStatus === "CONFIRMED") {
+    return { title: "候補已遞補", body: "你的羽球場預約已從候補名單遞補為已確認。" };
+  }
+  if (input.previousStatus === "CONFIRMED" && input.nextStatus === "WAITLISTED") {
+    return { title: "已成為候補", body: "你的羽球場預約已改為候補。" };
+  }
+  return null;
+}
+
 export function frozenOrder(
   reservations: Array<{ id: string; lockedRank: number | null; rank: number | null; reservedAt: Date }>,
 ): string[] {

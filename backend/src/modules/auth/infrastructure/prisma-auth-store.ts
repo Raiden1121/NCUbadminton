@@ -129,20 +129,11 @@ export class PrismaAuthStore implements AuthStore {
       });
       const membership = await tx.membership.findUnique({ where: { userId: input.userId } });
       if (membership) {
-        const now = new Date();
-        const next = effectiveMembership({
-          tier: membership.tier,
-          premiumExpiresAt: membership.premiumExpiresAt,
-          expectedGraduationAt: input.identity.expectedGraduationAt,
-          now,
-        });
         await tx.membership.update({
           where: { id: membership.id },
           data: {
             expectedGraduationAt: input.identity.expectedGraduationAt,
-            ...(membership.tier === "PREMIUM" && next.tier === "NORMAL"
-              ? { tier: "NORMAL", premiumStartedAt: null, premiumExpiresAt: null }
-              : {}),
+            ...(membership.tier === "PREMIUM" ? { premiumExpiresAt: null } : {}),
           },
         });
       }
