@@ -16,14 +16,11 @@ function notificationCandidate(user: {
   role: "MEMBER" | "ADMIN" | "SUPER_ADMIN";
   portalIdentity: { email: string | null } | null;
   membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt?: Date | null } | null;
-}, now: Date, sessionReserver: boolean): NotificationRecipientCandidate {
+}, sessionReserver: boolean): NotificationRecipientCandidate {
   const tier = user.membership
     ? effectiveMembership({
         role: user.role,
         tier: user.membership.tier,
-        premiumExpiresAt: user.membership.premiumExpiresAt,
-        expectedGraduationAt: user.membership.expectedGraduationAt ?? null,
-        now,
       }).tier
     : "NORMAL";
   return { userId: user.id, tier, email: user.portalIdentity?.email ?? null, sessionReserver };
@@ -79,7 +76,6 @@ export class PrismaNotificationStore implements NotificationStore {
     createdById: string;
   }): Promise<{ id: string; recipientCount: number }> {
     return this.prisma.$transaction(async (tx) => {
-      const now = new Date();
       const individualUserIds = input.individualUserIds ?? (input.individualUserId ? [input.individualUserId] : []);
       const users = await tx.user.findMany({
         where: input.audience === "INDIVIDUAL"
@@ -95,7 +91,7 @@ export class PrismaNotificationStore implements NotificationStore {
           reservations: input.courtSessionId ? { where: { courtSessionId: input.courtSessionId }, select: { id: true } } : false,
         },
       });
-      const candidates = users.map((user) => notificationCandidate(user, now, Boolean(user.reservations?.length)));
+      const candidates = users.map((user) => notificationCandidate(user, Boolean(user.reservations?.length)));
       const individualUserTargets = individualUserIds.length > 0 ? individualUserIds : undefined;
       const recipients = selectNotificationRecipients(input.audience, candidates, individualUserTargets);
       const notification = await tx.notification.create({

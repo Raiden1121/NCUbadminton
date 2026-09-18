@@ -45,7 +45,7 @@ function userSearchTerms(value: string): string[] {
   return [...new Set([trimmed, compact].filter((term) => term.length > 0))];
 }
 
-function toAdminUserView(user: UserSummaryRecord, now: Date): AdminUserView {
+function toAdminUserView(user: UserSummaryRecord): AdminUserView {
   const academicProfile = getAcademicProfile({
     academyRecords: user.portalIdentity?.academyRecords,
     facultyRecords: user.portalIdentity?.facultyRecords,
@@ -56,9 +56,6 @@ function toAdminUserView(user: UserSummaryRecord, now: Date): AdminUserView {
     membershipTier: user.membership && effectiveMembership({
       role: user.role,
       tier: user.membership.tier,
-      premiumExpiresAt: user.membership.premiumExpiresAt,
-      expectedGraduationAt: user.membership.expectedGraduationAt,
-      now,
     }).tier === "PREMIUM" ? "PREMIUM" : "NORMAL",
     displayName: user.displayName,
     chineseName: user.portalIdentity?.chineseName ?? null,
@@ -305,7 +302,6 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
   }
 
   async listUsers(input: { search?: string } = {}): Promise<AdminUserView[]> {
-    const now = new Date();
     const searchTerms = userSearchTerms(input.search ?? "");
     const where = searchTerms.length > 0
       ? {
@@ -325,7 +321,7 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       take: 50,
     });
 
-    return users.map((user) => toAdminUserView(user, now));
+    return users.map((user) => toAdminUserView(user));
   }
 
   async getDashboardDetails(input: { section: AdminDashboardDetailSection }): Promise<AdminDashboardDetailsView> {
@@ -472,7 +468,6 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
   }
 
   async getUserActivity(userId: string): Promise<AdminUserActivityView> {
-    const now = new Date();
     const [user, reservationRows, paymentRows, penaltyRows, wallet, auditRows] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
@@ -530,7 +525,7 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       membership: user.membership ? { tier: user.membership.tier, premiumExpiresAt: user.membership.premiumExpiresAt, expectedGraduationAt: user.membership.expectedGraduationAt } : null,
     };
     return {
-      user: toAdminUserView(userRecord, now),
+      user: toAdminUserView(userRecord),
       reservations: reservationRows.map(toReservationDetail),
       payments: paymentRows.map((row) => ({
         id: row.id,

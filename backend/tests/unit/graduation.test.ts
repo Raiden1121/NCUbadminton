@@ -18,28 +18,17 @@ describe("Portal graduation rules", () => {
   });
 
   it("keeps Premium active when Portal does not provide graduation data", () => {
-    const now = new Date("2026-09-16T00:00:00.000Z");
     expect(effectiveMembership({
       tier: "PREMIUM",
-      premiumExpiresAt: null,
-      expectedGraduationAt: null,
-      now,
     })).toEqual({ tier: "PREMIUM", expiresAt: null });
   });
 
   it("does not downgrade Premium from a Portal graduation date", () => {
-    const now = new Date("2026-09-16T00:00:00.000Z");
     expect(effectiveMembership({
       tier: "PREMIUM",
-      premiumExpiresAt: new Date("2030-01-01T00:00:00.000Z"),
-      expectedGraduationAt: new Date("2027-06-30T00:00:00.000Z"),
-      now,
     })).toEqual({ tier: "PREMIUM", expiresAt: null });
     expect(effectiveMembership({
       tier: "PREMIUM",
-      premiumExpiresAt: new Date("2030-01-01T00:00:00.000Z"),
-      expectedGraduationAt: new Date("2026-06-30T00:00:00.000Z"),
-      now,
     })).toEqual({ tier: "PREMIUM", expiresAt: null });
   });
 
@@ -47,9 +36,6 @@ describe("Portal graduation rules", () => {
     expect(effectiveMembership({
       role,
       tier: "NORMAL",
-      premiumExpiresAt: null,
-      expectedGraduationAt: null,
-      now: new Date("2026-09-18T00:00:00.000Z"),
     })).toEqual({ tier: "PREMIUM", expiresAt: null });
   });
 });

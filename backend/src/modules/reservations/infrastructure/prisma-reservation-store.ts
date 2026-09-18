@@ -113,15 +113,12 @@ async function activeAdminParticipationCount(tx: Transaction, sessionId: string)
   return tx.adminParticipation.count({ where: { courtSessionId: sessionId, cancelledAt: null } });
 }
 
-function candidateFromRow(row: Awaited<ReturnType<typeof activeRows>>[number], now: Date): ReservationCandidate {
+function candidateFromRow(row: Awaited<ReturnType<typeof activeRows>>[number]): ReservationCandidate {
   return {
     id: row.id,
     membershipTier: effectiveMembershipTier({
       role: row.user.role,
       tier: row.user.membership?.tier ?? "NORMAL",
-      premiumExpiresAt: row.user.membership?.premiumExpiresAt ?? null,
-      expectedGraduationAt: row.user.membership?.expectedGraduationAt ?? null,
-      now,
     }),
     hasActivePenalty: row.user.penalties.length > 0,
     isAdmin: isAdminRole(row.user.role),
@@ -133,14 +130,13 @@ async function recalculate(
   tx: Transaction,
   session: { id: string; capacity: number; rankingLockedAt: Date | null },
   rows: Awaited<ReturnType<typeof activeRows>>,
-  now: Date,
   existingOrder?: string[],
   adminParticipationCount = 0,
   existingReservationIds?: ReadonlySet<string>,
 ): Promise<void> {
   const memberCapacity = Math.max(0, session.capacity - adminParticipationCount);
   const ranked = rankReservationCandidates(
-    rows.map((row) => candidateFromRow(row, now)),
+    rows.map((row) => candidateFromRow(row)),
     {
       capacity: memberCapacity,
       isLocked: session.rankingLockedAt !== null,
@@ -389,9 +385,6 @@ export class PrismaReservationStore implements ReservationStore {
       const membershipTier = effectiveMembershipTier({
         role: user.role,
         tier: user.membership?.tier ?? "NORMAL",
-        premiumExpiresAt: user.membership?.premiumExpiresAt ?? null,
-        expectedGraduationAt: user.membership?.expectedGraduationAt ?? null,
-        now,
       });
       const reservationFee = calculateReservationFee({
         membershipTier,
@@ -424,7 +417,6 @@ export class PrismaReservationStore implements ReservationStore {
         tx,
         session,
         rows,
-        now,
         order,
         await activeAdminParticipationCount(tx, session.id),
         new Set(priorRows.map((row) => row.id)),
@@ -501,7 +493,7 @@ export class PrismaReservationStore implements ReservationStore {
         },
       });
       const remaining = orderRows.filter((row) => row.id !== existing.id);
-      await recalculate(tx, session, remaining, now, undefined, await activeAdminParticipationCount(tx, session.id));
+      await recalculate(tx, session, remaining, undefined, await activeAdminParticipationCount(tx, session.id));
       const result = await tx.reservation.findUniqueOrThrow({ where: { id: updated.id } });
       return reservationView({ ...result, paymentPreference: existing.bookingGroup.paymentPreference }, session);
     });
@@ -538,7 +530,7 @@ export class PrismaReservationStore implements ReservationStore {
         await tx.adminParticipation.create({ data: { courtSessionId: session.id, adminUserId: input.adminUserId, joinedAt: now } });
       }
       const rows = await activeRows(tx, session.id, now);
-      await recalculate(tx, lockedSession, rows, now, undefined, currentAdminCount + 1);
+      await recalculate(tx, lockedSession, rows, undefined, currentAdminCount + 1);
       await tx.auditLog.create({
         data: {
           actorAdminId: input.adminUserId,
@@ -565,7 +557,7 @@ export class PrismaReservationStore implements ReservationStore {
       const lockedSession = await lockIfDue(tx, session, now);
       await tx.adminParticipation.update({ where: { id: existing.id }, data: { cancelledAt: now } });
       const rows = await activeRows(tx, session.id, now);
-      await recalculate(tx, lockedSession, rows, now, undefined, await activeAdminParticipationCount(tx, session.id));
+      await recalculate(tx, lockedSession, rows, undefined, await activeAdminParticipationCount(tx, session.id));
       await tx.auditLog.create({
         data: {
           actorAdminId: input.adminUserId,
@@ -613,7 +605,7 @@ export class PrismaReservationStore implements ReservationStore {
       }
       const updated = await tx.courtSession.update({ where: { id: session.id }, data: { capacity: input.capacity } });
       const rows = await activeRows(tx, session.id, now);
-      await recalculate(tx, { ...updated, rankingLockedAt: lockedSession.rankingLockedAt }, rows, now, undefined, adminCount);
+      await recalculate(tx, { ...updated, rankingLockedAt: lockedSession.rankingLockedAt }, rows, undefined, adminCount);
       if (input.actorAdminId) {
         await tx.auditLog.create({ data: { actorAdminId: input.actorAdminId, action: "COURT_SESSION_CAPACITY_CHANGE", entityType: "CourtSession", entityId: session.id, before: { capacity: session.capacity }, after: { capacity: updated.capacity } } });
       }

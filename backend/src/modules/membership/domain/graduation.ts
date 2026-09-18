@@ -49,9 +49,6 @@ export function parseExpectedGraduationAt(records: PortalRecord | null): Date | 
 export function effectiveMembership(input: {
   role?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" | undefined;
   tier: "NORMAL" | "PREMIUM";
-  premiumExpiresAt: Date | null;
-  expectedGraduationAt: Date | null;
-  now: Date;
 }): EffectiveMembership {
   if (input.role === "ADMIN" || input.role === "SUPER_ADMIN") {
     return { tier: "PREMIUM", expiresAt: null };

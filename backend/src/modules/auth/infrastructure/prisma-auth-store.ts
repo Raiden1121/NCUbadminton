@@ -24,13 +24,10 @@ function toAccount(user: {
   membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt?: Date | null } | null;
 }): ProvisionedAccount {
   const membership = user.membership
-    ? effectiveMembership({
-        role: user.role,
-        tier: user.membership.tier,
-        premiumExpiresAt: user.membership.premiumExpiresAt,
-        expectedGraduationAt: user.membership.expectedGraduationAt ?? null,
-        now: new Date(),
-      })
+      ? effectiveMembership({
+          role: user.role,
+          tier: user.membership.tier,
+        })
     : { tier: "NORMAL" as const, expiresAt: null };
   return {
     id: user.id,
@@ -230,9 +227,6 @@ export class PrismaAuthStore implements AuthStore {
       ? effectiveMembership({
           role: user.role,
           tier: user.membership.tier,
-          premiumExpiresAt: user.membership.premiumExpiresAt,
-          expectedGraduationAt: user.membership.expectedGraduationAt,
-          now,
         })
       : { tier: "NORMAL" as const, expiresAt: null };
 
