@@ -9,6 +9,7 @@ import type { CheckInApplication } from "../../src/modules/check-in/application/
 
 const config = {
   NODE_ENV: "test" as const,
+  SERVICE_MODE: "api" as const,
   PORT: 3000,
   FRONTEND_URL: "http://localhost:5173",
   DATABASE_URL: "postgresql://test",
@@ -144,6 +145,22 @@ describe("reservation API", () => {
         { id: "admin-1", name: "管理員甲", kind: "ADMIN", status: "PARTICIPATING", rank: null, waitlistPosition: null },
       ],
     });
+  });
+
+  it("applies a lower rate limit to participant list reads", async () => {
+    app = await buildApp({ config, auth: createAuth(), reservations: createReservations() });
+
+    const responses = [];
+    for (let index = 0; index < 31; index += 1) {
+      responses.push(await app.inject({
+        method: "GET",
+        url: `/api/v1/court-sessions/${session.id}/participants`,
+        headers: { cookie: "ncu_mis_session=session" },
+      }));
+    }
+
+    expect(responses.slice(0, 30).every((response) => response.statusCode === 200)).toBe(true);
+    expect(responses[30]?.statusCode).toBe(429);
   });
 
   it("creates consecutive one-hour sessions from a multi-hour range without client fee or capacity fields", async () => {

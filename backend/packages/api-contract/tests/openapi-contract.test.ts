@@ -28,7 +28,7 @@ describe("OpenAPI contract", () => {
     expect(openApiDocument.paths["/api/v1/court-sessions/{id}/reservations"].post.requestBody.required).toBe(true);
     expect(openApiDocument.paths["/api/v1/admin/users/{userId}/activity"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/audit-logs"]).toBeDefined();
-    expect(openApiDocument.paths["/internal/jobs/cleanup"]).toBeDefined();
+    expect(openApiDocument.paths["/internal/jobs/cleanup"]).toBeUndefined();
   });
 
   it("keeps response schemas aligned with the Zod-facing fields", () => {
@@ -72,7 +72,9 @@ describe("OpenAPI contract", () => {
     const runtimeRoutes = new Set<string>();
     let match: RegExpExecArray | null;
     while ((match = routePattern.exec(source)) !== null) {
-      runtimeRoutes.add(`${match[1]!.toUpperCase()} ${match[2]!.replace(/:([^/]+)/g, "{$1}")}`);
+      const path = match[2]!;
+      if (path.startsWith("/internal/")) continue;
+      runtimeRoutes.add(`${match[1]!.toUpperCase()} ${path.replace(/:([^/]+)/g, "{$1}")}`);
     }
     const documentedRoutes = new Set<string>();
     for (const [path, operations] of Object.entries(openApiDocument.paths)) {

@@ -20,6 +20,7 @@ jobs:
       REGION: ${{ vars.GCP_REGION }}
       REPOSITORY: ${{ vars.GAR_REPOSITORY }}
       SERVICE: ncu-mis-badminton-api
+      JOBS_SERVICE: ncu-mis-badminton-jobs
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -39,8 +40,10 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
       - run: docker build -f backend/Dockerfile -t "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" .
+      - run: test "$(docker run --rm --entrypoint id "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" -u)" != "0"
       - run: docker push "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}"
-      - run: gcloud run deploy "${SERVICE}" --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --region "${REGION}" --project "${PROJECT_ID}"
+      - run: gcloud run deploy "${SERVICE}" --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --region "${REGION}" --project "${PROJECT_ID}" --update-env-vars "SERVICE_MODE=api"
+      - run: gcloud run deploy "${JOBS_SERVICE}" --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --region "${REGION}" --project "${PROJECT_ID}" --update-env-vars "SERVICE_MODE=jobs"
 
   deploy-web:
     needs: deploy-api

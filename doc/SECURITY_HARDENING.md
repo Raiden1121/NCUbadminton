@@ -36,7 +36,7 @@ Validate workflow 會執行：
 1. `npm audit --omit=dev --omit=optional --audit-level=high`
 2. Prisma client generation
 3. tests、typecheck、build
-4. Docker API image build
+4. Docker API image build and non-root runtime UID assertion
 
 目前不使用 `npm audit fix --force`。已將 `@google-cloud/storage` 與 Prisma CLI/client 固定到已驗證的版本線；若 audit 只剩 transitive moderate issue，需先升級相容的上游套件並重新跑 signed-upload、migration、integration tests。
 

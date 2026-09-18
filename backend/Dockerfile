@@ -30,5 +30,6 @@ COPY --from=build /workspace/backend/package.json backend/package.json
 COPY --from=build /workspace/backend/dist backend/dist
 COPY --from=build /workspace/backend/prisma backend/prisma
 COPY --from=build /workspace/backend/packages backend/packages
+USER node
 EXPOSE 3000
 CMD ["node", "backend/dist/server.js"]

@@ -188,67 +188,77 @@ def secret_env(name: str, secret):
         ),
     )
 
-api = gcp.cloudrunv2.Service(
-    "api",
-    project=project_id,
-    name="ncu-mis-badminton-api",
-    location=region,
-    ingress="INGRESS_TRAFFIC_ALL",
-    template=gcp.cloudrunv2.ServiceTemplateArgs(
-        service_account=runtime.email,
-        scaling=gcp.cloudrunv2.ServiceTemplateScalingArgs(min_instance_count=0, max_instance_count=3),
-        containers=[
-            gcp.cloudrunv2.ServiceTemplateContainerArgs(
-                image=api_image,
-                ports=[gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(container_port=3000)],
-                resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
-                    limits={"cpu": "1", "memory": "512Mi"},
-                    startup_cpu_boost=True,
+def service_envs(service_mode: str):
+    return [
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="NODE_ENV", value="production"),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="SERVICE_MODE", value=service_mode),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_PROJECT_ID", value=project_id),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_REGION", value=region),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="TRUST_PROXY_HOPS", value=trust_proxy_hops),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="FRONTEND_URL", value=frontend_url),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_CLIENT_ID", value=portal_client_id),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_AUTH_URL", value=portal_auth_url),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_TOKEN_URL", value=portal_token_url),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_USERINFO_URL", value=portal_userinfo_url),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_REDIRECT_URI", value=portal_redirect_uri),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_SCOPES", value=portal_scopes),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCS_BUCKET_NAME", value=uploads.name),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GMAIL_SMTP_USER", value=gmail_smtp_user),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GMAIL_SMTP_HOST", value=gmail_smtp_host),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GMAIL_SMTP_PORT", value=str(gmail_smtp_port)),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="EMAIL_FROM", value=email_from),
+        secret_env("DATABASE_URL", database_secret),
+        secret_env("SESSION_TOKEN_PEPPER", session_secret),
+        secret_env("QR_TOKEN_PEPPER", qr_secret),
+        secret_env("PREMIUM_CODE_PEPPER", premium_code_secret),
+        secret_env("PORTAL_CLIENT_SECRET", portal_secret),
+        secret_env("INTERNAL_JOB_TOKEN", internal_job_secret),
+        secret_env("GMAIL_SMTP_APP_PASSWORD", gmail_smtp_app_password_secret),
+    ]
+
+
+def create_cloud_run_service(resource_name: str, service_name: str, service_mode: str, ingress: str):
+    return gcp.cloudrunv2.Service(
+        resource_name,
+        project=project_id,
+        name=service_name,
+        location=region,
+        ingress=ingress,
+        template=gcp.cloudrunv2.ServiceTemplateArgs(
+            service_account=runtime.email,
+            scaling=gcp.cloudrunv2.ServiceTemplateScalingArgs(min_instance_count=0, max_instance_count=3),
+            containers=[
+                gcp.cloudrunv2.ServiceTemplateContainerArgs(
+                    image=api_image,
+                    ports=[gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(container_port=3000)],
+                    resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
+                        limits={"cpu": "1", "memory": "512Mi"},
+                        startup_cpu_boost=True,
+                    ),
+                    depends_ons=["cloud-sql-proxy"],
+                    envs=service_envs(service_mode),
                 ),
-                depends_ons=["cloud-sql-proxy"],
-                envs=[
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="NODE_ENV", value="production"),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_PROJECT_ID", value=project_id),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_REGION", value=region),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="TRUST_PROXY_HOPS", value=trust_proxy_hops),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="FRONTEND_URL", value=frontend_url),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_CLIENT_ID", value=portal_client_id),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_AUTH_URL", value=portal_auth_url),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_TOKEN_URL", value=portal_token_url),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_USERINFO_URL", value=portal_userinfo_url),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_REDIRECT_URI", value=portal_redirect_uri),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_SCOPES", value=portal_scopes),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCS_BUCKET_NAME", value=uploads.name),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GMAIL_SMTP_USER", value=gmail_smtp_user),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GMAIL_SMTP_HOST", value=gmail_smtp_host),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GMAIL_SMTP_PORT", value=str(gmail_smtp_port)),
-                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="EMAIL_FROM", value=email_from),
-                    secret_env("DATABASE_URL", database_secret),
-                    secret_env("SESSION_TOKEN_PEPPER", session_secret),
-                    secret_env("QR_TOKEN_PEPPER", qr_secret),
-                    secret_env("PREMIUM_CODE_PEPPER", premium_code_secret),
-                    secret_env("PORTAL_CLIENT_SECRET", portal_secret),
-                    secret_env("INTERNAL_JOB_TOKEN", internal_job_secret),
-                    secret_env("GMAIL_SMTP_APP_PASSWORD", gmail_smtp_app_password_secret),
-                ],
-            ),
-            gcp.cloudrunv2.ServiceTemplateContainerArgs(
-                name="cloud-sql-proxy",
-                image="gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3",
-                args=["--structured-logs", "--address=0.0.0.0", "--port=5432", database.connection_name],
-                resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
-                    limits={"cpu": "0.25", "memory": "256Mi"},
+                gcp.cloudrunv2.ServiceTemplateContainerArgs(
+                    name="cloud-sql-proxy",
+                    image="gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3",
+                    args=["--structured-logs", "--address=0.0.0.0", "--port=5432", database.connection_name],
+                    resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
+                        limits={"cpu": "0.25", "memory": "256Mi"},
+                    ),
+                    startup_probe=gcp.cloudrunv2.ServiceTemplateContainerStartupProbeArgs(
+                        tcp_socket=gcp.cloudrunv2.ServiceTemplateContainerStartupProbeTcpSocketArgs(port=5432),
+                        failure_threshold=30,
+                        period_seconds=2,
+                        timeout_seconds=2,
+                    ),
                 ),
-                startup_probe=gcp.cloudrunv2.ServiceTemplateContainerStartupProbeArgs(
-                    tcp_socket=gcp.cloudrunv2.ServiceTemplateContainerStartupProbeTcpSocketArgs(port=5432),
-                    failure_threshold=30,
-                    period_seconds=2,
-                    timeout_seconds=2,
-                ),
-            ),
-        ],
-    ),
-)
+            ],
+        ),
+    )
+
+
+api = create_cloud_run_service("api", "ncu-mis-badminton-api", "api", "INGRESS_TRAFFIC_ALL")
+jobs = create_cloud_run_service("jobs", "ncu-mis-badminton-jobs", "jobs", "INGRESS_TRAFFIC_INTERNAL_ONLY")
 gcp.cloudrunv2.ServiceIamMember(
     "api-public-invoker",
     project=project_id,
@@ -258,10 +268,10 @@ gcp.cloudrunv2.ServiceIamMember(
     member="allUsers",
 )
 gcp.cloudrunv2.ServiceIamMember(
-    "api-scheduler-invoker",
+    "jobs-scheduler-invoker",
     project=project_id,
     location=region,
-    name=api.name,
+    name=jobs.name,
     role="roles/run.invoker",
     member=task_invoker.email.apply(lambda email: f"serviceAccount:{email}"),
 )
@@ -275,7 +285,7 @@ no_show_job = gcp.cloudscheduler.Job(
     schedule="*/5 * * * *",
     time_zone="Asia/Taipei",
     http_target=gcp.cloudscheduler.JobHttpTargetArgs(
-        uri=api.uri.apply(lambda uri: f"{uri}/internal/jobs/no-show"),
+        uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/no-show"),
         http_method="POST",
         headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
         oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
@@ -289,7 +299,7 @@ cleanup_job = gcp.cloudscheduler.Job(
     schedule="*/10 * * * *",
     time_zone="Asia/Taipei",
     http_target=gcp.cloudscheduler.JobHttpTargetArgs(
-        uri=api.uri.apply(lambda uri: f"{uri}/internal/jobs/cleanup"),
+        uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/cleanup"),
         http_method="POST",
         headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
         oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
@@ -321,6 +331,7 @@ error_alert = gcp.monitoring.AlertPolicy(
 )
 
 pulumi.export("apiUrl", api.uri)
+pulumi.export("jobsUrl", jobs.uri)
 pulumi.export("firebaseHostingSite", firebase.site_id)
 pulumi.export("artifactRegistryRepository", repository.name)
 pulumi.export("cloudSqlInstanceConnectionName", database.connection_name)

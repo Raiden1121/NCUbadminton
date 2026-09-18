@@ -4,6 +4,7 @@ import { normalizePortalIdentity } from "../../src/modules/auth/domain/portal-id
 
 const config = {
   NODE_ENV: "test" as const,
+  SERVICE_MODE: "api" as const,
   PORT: 3000,
   FRONTEND_URL: "http://localhost:5173",
   DATABASE_URL: "postgresql://test",

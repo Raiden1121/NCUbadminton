@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import { PrismaReservationStore } from "../../src/modules/reservations/infrastructure/prisma-reservation-store.js";
 import { encryptQrToken } from "../../src/modules/check-in/domain/qr.js";
+import { participantPublicId } from "../../src/modules/reservations/domain/participant-identity.js";
 
 describe("Prisma reservation store session creation", () => {
   it("splits a two-hour request into two consecutive one-hour sessions", async () => {
@@ -260,9 +261,9 @@ describe("Prisma reservation store session creation", () => {
     const result = await store.listSessionParticipants("session-1");
 
     expect(result).toEqual([
-      { id: "user-1", name: "林羽球", kind: "MEMBER", status: "CONFIRMED", rank: 1, waitlistPosition: null },
-      { id: "user-2", name: "王候補", kind: "MEMBER", status: "WAITLISTED", rank: null, waitlistPosition: 1 },
-      { id: "admin-1", name: "管理員甲", kind: "ADMIN", status: "PARTICIPATING", rank: null, waitlistPosition: null },
+      { id: participantPublicId("user-1", "session-1", "test-qr-pepper"), name: "林羽球", kind: "MEMBER", status: "CONFIRMED", rank: 1, waitlistPosition: null },
+      { id: participantPublicId("user-2", "session-1", "test-qr-pepper"), name: "王候補", kind: "MEMBER", status: "WAITLISTED", rank: null, waitlistPosition: 1 },
+      { id: participantPublicId("admin-1", "session-1", "test-qr-pepper"), name: "管理員甲", kind: "ADMIN", status: "PARTICIPATING", rank: null, waitlistPosition: null },
     ]);
     expect(result[0]).not.toHaveProperty("email");
     expect(result[0]).not.toHaveProperty("studentId");

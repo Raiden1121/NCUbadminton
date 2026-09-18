@@ -5,6 +5,7 @@ import type { MembershipApplication } from "../../src/modules/membership/applica
 
 const config = {
   NODE_ENV: "test" as const,
+  SERVICE_MODE: "api" as const,
   PORT: 3000,
   FRONTEND_URL: "http://localhost:5173",
   DATABASE_URL: "postgresql://test",

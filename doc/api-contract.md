@@ -102,7 +102,7 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 
 ## Internal jobs
 
-These endpoints are not browser APIs. They require `X-Internal-Job-Token: <INTERNAL_JOB_TOKEN>`. In production, Cloud Scheduler also sends its OIDC token in `Authorization`, while Cloud Run IAM restricts the caller to the scheduler service account.
+These endpoints are not browser APIs and are registered only by the `SERVICE_MODE=jobs` Cloud Run service. The public API service returns 404 for them. They require `X-Internal-Job-Token: <INTERNAL_JOB_TOKEN>`. In production, Cloud Scheduler also sends its OIDC token in `Authorization`, while the internal-only jobs service and Cloud Run IAM restrict the caller to the scheduler service account.
 
 | Method | Path | Result |
 | --- | --- | --- |

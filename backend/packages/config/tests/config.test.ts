@@ -10,7 +10,9 @@ const localSecrets = {
 
 describe("runtime configuration", () => {
   it("loads local configuration when all cryptographic secrets are explicit", () => {
-    expect(loadConfig({ NODE_ENV: "development", ...localSecrets }).SESSION_COOKIE_NAME).toBe("ncu_mis_session");
+    const config = loadConfig({ NODE_ENV: "development", ...localSecrets });
+    expect(config.SESSION_COOKIE_NAME).toBe("ncu_mis_session");
+    expect(config.SERVICE_MODE).toBe("api");
   });
 
   it("rejects local configuration when cryptographic secrets are missing", () => {

@@ -3,6 +3,7 @@ import { PortalOAuthClient } from "../../src/modules/auth/infrastructure/portal-
 
 const config = {
   NODE_ENV: "test" as const,
+  SERVICE_MODE: "api" as const,
   PORT: 3000,
   FRONTEND_URL: "http://localhost:5173",
   DATABASE_URL: "postgresql://test",

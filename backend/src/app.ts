@@ -455,6 +455,18 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       });
     }
 
+    const rateLimitError = error as { statusCode?: number };
+    if (rateLimitError.statusCode === 429) {
+      return reply.status(429).send({
+        error: {
+          code: "RATE_LIMIT_EXCEEDED",
+          message: "請求過於頻繁，請稍後再試。",
+          details: {},
+          requestId: request.id,
+        },
+      });
+    }
+
     const fastifyValidation = error as { validation?: unknown };
     if (fastifyValidation.validation) {
       return reply.status(400).send({
@@ -479,34 +491,37 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
   });
 
   app.get("/api/v1/healthz", async () => ({ status: "ok" }));
-  app.get("/api/v1/openapi.json", async (request) => {
-    if (config.NODE_ENV === "production") {
-      const user = await requireUser(request, config, auth);
-      requireSuperAdmin(user);
+  if (config.SERVICE_MODE === "jobs") {
+    if (noShowJob) {
+      app.post("/internal/jobs/no-show", async (request, reply) => {
+        requireInternalJob(request, config);
+        return reply.send(await noShowJob());
+      });
     }
-    return openApiDocument;
-  });
 
-  if (noShowJob) {
-    app.post("/internal/jobs/no-show", async (request, reply) => {
-      requireInternalJob(request, config);
-      return reply.send(await noShowJob());
-    });
+    if (cleanupJob) {
+      app.post("/internal/jobs/cleanup", async (request, reply) => {
+        requireInternalJob(request, config);
+        return reply.send(await cleanupJob());
+      });
+    }
+
+    if (emailJob) {
+      app.post("/internal/jobs/email", async (request, reply) => {
+        requireInternalJob(request, config);
+        return reply.send(await emailJob());
+      });
+    }
   }
 
-  if (cleanupJob) {
-    app.post("/internal/jobs/cleanup", async (request, reply) => {
-      requireInternalJob(request, config);
-      return reply.send(await cleanupJob());
+  if (config.SERVICE_MODE === "api") {
+    app.get("/api/v1/openapi.json", async (request) => {
+      if (config.NODE_ENV === "production") {
+        const user = await requireUser(request, config, auth);
+        requireSuperAdmin(user);
+      }
+      return openApiDocument;
     });
-  }
-
-  if (emailJob) {
-    app.post("/internal/jobs/email", async (request, reply) => {
-      requireInternalJob(request, config);
-      return reply.send(await emailJob());
-    });
-  }
 
   app.get("/api/v1/auth/portal", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
     const rawReturnPath = (request.query as { returnPath?: unknown } | undefined)?.returnPath;
@@ -641,7 +656,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       return sessions.map(serializeSession);
     });
 
-    app.get("/api/v1/court-sessions/:id/participants", async (request) => {
+    app.get("/api/v1/court-sessions/:id/participants", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request) => {
       const user = await requireUser(request, config, auth);
       void user;
       if (!reservations.listSessionParticipants) {
@@ -1166,6 +1181,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     clearAuthCookies(reply, config);
     return reply.status(204).send();
   });
+  }
 
   return app;
 }

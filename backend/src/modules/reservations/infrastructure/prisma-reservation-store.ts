@@ -21,6 +21,7 @@ import {
   COURT_SESSION_PRICING,
   splitIntoHourlySlots,
 } from "../domain/pricing.js";
+import { participantPublicId } from "../domain/participant-identity.js";
 
 const ACTIVE_STATUSES = ["CONFIRMED", "WAITLISTED"] as const;
 const MEMBER_HISTORY_STATUSES = ["CHECKED_IN", "NO_SHOW", "CANCELLED", "SESSION_CANCELLED"] as const;
@@ -247,7 +248,7 @@ export class PrismaReservationStore implements ReservationStore {
 
     return [
       ...reservations.map((reservation) => ({
-        id: reservation.user.id,
+        id: participantPublicId(reservation.user.id, courtSessionId, this.qrPepper),
         name: reservation.user.portalIdentity?.chineseName || reservation.user.displayName || "未命名會員",
         kind: "MEMBER" as const,
         status: (reservation.status === "CONFIRMED" ? "CONFIRMED" : "WAITLISTED") as "CONFIRMED" | "WAITLISTED",
@@ -255,7 +256,7 @@ export class PrismaReservationStore implements ReservationStore {
         waitlistPosition: reservation.waitlistPosition,
       })),
       ...adminParticipations.map((participation) => ({
-        id: participation.adminUser.id,
+        id: participantPublicId(participation.adminUser.id, courtSessionId, this.qrPepper),
         name: participation.adminUser.portalIdentity?.chineseName || participation.adminUser.displayName || "未命名管理員",
         kind: "ADMIN" as const,
         status: "PARTICIPATING" as const,

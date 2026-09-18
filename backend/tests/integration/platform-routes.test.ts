@@ -10,6 +10,7 @@ import type { AccountingApplication, CashLedgerEntryView } from "../../src/modul
 
 const config = {
   NODE_ENV: "test" as const,
+  SERVICE_MODE: "api" as const,
   PORT: 3000,
   FRONTEND_URL: "http://localhost:5173",
   DATABASE_URL: "postgresql://test",
@@ -473,7 +474,7 @@ describe("wallet and notification API", () => {
 
   it("protects the scheduler no-show endpoint with the internal job token", async () => {
     app = await buildApp({
-      config: { ...config, INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
+      config: { ...config, SERVICE_MODE: "jobs", INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
       auth: auth(),
       noShowJob: async () => ({ scanned: 2, changed: 1, penaltiesCreated: 1 }),
     });
@@ -490,7 +491,7 @@ describe("wallet and notification API", () => {
 
   it("protects the expiry cleanup endpoint with the internal job token", async () => {
     app = await buildApp({
-      config: { ...config, INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
+      config: { ...config, SERVICE_MODE: "jobs", INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
       auth: auth(),
       cleanupJob: async () => ({ sessionsScanned: 2, sessionsChanged: 1, competitionsScanned: 3, competitionsChanged: 2 }),
     });
@@ -503,7 +504,7 @@ describe("wallet and notification API", () => {
 
   it("protects the email worker endpoint with the same internal job token", async () => {
     app = await buildApp({
-      config: { ...config, INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
+      config: { ...config, SERVICE_MODE: "jobs", INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
       auth: auth(),
       emailJob: async () => ({ scanned: 2, sent: 1, failed: 1 }),
     });
@@ -512,6 +513,30 @@ describe("wallet and notification API", () => {
     expect(denied.statusCode).toBe(401);
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toEqual({ scanned: 2, sent: 1, failed: 1 });
+  });
+
+  it("does not expose scheduled jobs from the public API service", async () => {
+    app = await buildApp({
+      config: { ...config, INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
+      auth: auth(),
+      noShowJob: async () => ({ scanned: 2, changed: 1, penaltiesCreated: 1 }),
+    });
+
+    const response = await app.inject({ method: "POST", url: "/internal/jobs/no-show", headers: { "x-internal-job-token": "internal-job-token-1234" } });
+
+    expect(response.statusCode).toBe(404);
+  });
+
+  it("does not expose public API routes from the jobs service", async () => {
+    app = await buildApp({
+      config: { ...config, SERVICE_MODE: "jobs", INTERNAL_JOB_TOKEN: "internal-job-token-1234" },
+      auth: auth(),
+      noShowJob: async () => ({ scanned: 2, changed: 1, penaltiesCreated: 1 }),
+    });
+
+    const response = await app.inject({ method: "GET", url: "/api/v1/auth/portal" });
+
+    expect(response.statusCode).toBe(404);
   });
 
   it("does not expose the removed avatar endpoints", async () => {

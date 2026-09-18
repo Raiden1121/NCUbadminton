@@ -10,6 +10,7 @@ const optionalPort = z.preprocess(blankToUndefined, z.coerce.number().int().min(
 
 const envSchema = z.object({
   NODE_ENV: nodeEnvSchema.default("development"),
+  SERVICE_MODE: z.enum(["api", "jobs"]).default("api"),
   PORT: z.coerce.number().int().positive().default(3000),
   FRONTEND_URL: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: z.string().min(1).default("postgresql://badminton:badminton@localhost:5434/badminton?schema=public"),

@@ -4,12 +4,13 @@
 
 - Firebase Hosting site
 - Cloud Run API service with scale-to-zero
+- private Cloud Run jobs service using the same image with `SERVICE_MODE=jobs`
 - Cloud SQL PostgreSQL 16 with backups, point-in-time recovery and a Cloud SQL Auth Proxy sidecar for Cloud Run
 - private/versioned Cloud Storage upload bucket
 - Artifact Registry Docker repository
 - Secret Manager resources, Cloud Run secret-backed environment variables and runtime IAM
 - Cloud Tasks email queue
-- Cloud Scheduler no-show and expired-session/competition cleanup triggers
+- Cloud Scheduler no-show and expired-session/competition cleanup triggers targeting the private jobs service
 - Cloud Monitoring 5xx alert
 
 No stack is selected, previewed, or deployed by repository scripts. Before a first deploy:
@@ -49,3 +50,5 @@ Cloud Run reads the following values from same-project Secret Manager secrets:
 - `ncu-mis-badminton-gmail-smtp-app-password`
 
 Create a version for each secret through the approved deployment secret flow before the first Cloud Run revision becomes ready. The `DATABASE_URL` version should point Prisma at the proxy inside the service, for example `postgresql://badminton:<url-encoded-password>@127.0.0.1:5432/badminton?schema=public`. Keep values out of `Pulumi.*.yaml`, Docker build args, frontend variables and logs. Scheduler sends the shared token in `X-Internal-Job-Token`; its OIDC identity remains in `Authorization` and is enforced by Cloud Run IAM. Both values must be configured for the same deployment.
+
+The public service keeps the Firebase Hosting rewrite and `allUsers` invoker. The jobs service is internal-only and grants `roles/run.invoker` only to the Scheduler service account; it is not a public frontend target.

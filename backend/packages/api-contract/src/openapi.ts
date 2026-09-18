@@ -30,7 +30,6 @@ export const openApiDocument = {
     { name: "notifications" },
     { name: "competitions" },
     { name: "admin" },
-    { name: "internal" },
   ],
   paths: {
     "/api/v1/healthz": {
@@ -492,32 +491,10 @@ export const openApiDocument = {
         responses: { "200": { $ref: "#/components/responses/SignedUpload" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
       },
     },
-    "/internal/jobs/no-show": {
-      post: {
-        tags: ["internal"],
-        security: [{ internalJob: [] }],
-        responses: { "200": { $ref: "#/components/responses/NoShowJob" }, "401": apiErrorResponse },
-      },
-    },
-    "/internal/jobs/email": {
-      post: {
-        tags: ["internal"],
-        security: [{ internalJob: [] }],
-        responses: { "200": { $ref: "#/components/responses/EmailJob" }, "401": apiErrorResponse },
-      },
-    },
-    "/internal/jobs/cleanup": {
-      post: {
-        tags: ["internal"],
-        security: [{ internalJob: [] }],
-        responses: { "200": { $ref: "#/components/responses/CleanupJob" }, "401": apiErrorResponse },
-      },
-    },
   },
   components: {
     securitySchemes: {
       session: { type: "apiKey", in: "cookie", name: "ncu_mis_session" },
-      internalJob: { type: "http", scheme: "bearer" },
     },
     parameters: {
       Id: { name: "id", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 100 } },
