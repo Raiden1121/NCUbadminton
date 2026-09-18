@@ -15,3 +15,5 @@ __pycache__/
 "*.local"
 
 process.md
+.playwright-cli/
+output/ # 同類型的產出目錄，目前也沒被忽略
