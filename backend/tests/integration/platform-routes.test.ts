@@ -303,6 +303,22 @@ describe("wallet and notification API", () => {
     expect(response.statusCode).toBe(204);
   });
 
+  it("rejects role changes from a normal admin at the route boundary", async () => {
+    let called = false;
+    const admin = { ...adminApp(), changeRole: async () => { called = true; } };
+    app = await buildApp({ config, auth: auth("ADMIN"), admin });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/users/user-1/role",
+      headers: csrfHeaders,
+      payload: { role: "MEMBER" },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("SUPER_ADMIN_REQUIRED");
+    expect(called).toBe(false);
+  });
+
   it("records admin cash accounting entries with CSRF and idempotency", async () => {
     app = await buildApp({ config, auth: auth("ADMIN"), accounting: accountingApp() });
     const response = await app.inject({
@@ -444,7 +460,7 @@ describe("wallet and notification API", () => {
     const accepted = await app.inject({
       method: "POST",
       url: "/internal/jobs/no-show",
-      headers: { authorization: "Bearer internal-job-token-1234" },
+      headers: { authorization: "Bearer scheduler-oidc-token", "x-internal-job-token": "internal-job-token-1234" },
     });
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toEqual({ scanned: 2, changed: 1, penaltiesCreated: 1 });
@@ -457,7 +473,7 @@ describe("wallet and notification API", () => {
       cleanupJob: async () => ({ sessionsScanned: 2, sessionsChanged: 1, competitionsScanned: 3, competitionsChanged: 2 }),
     });
     const denied = await app.inject({ method: "POST", url: "/internal/jobs/cleanup" });
-    const accepted = await app.inject({ method: "POST", url: "/internal/jobs/cleanup", headers: { authorization: "Bearer internal-job-token-1234" } });
+    const accepted = await app.inject({ method: "POST", url: "/internal/jobs/cleanup", headers: { authorization: "Bearer scheduler-oidc-token", "x-internal-job-token": "internal-job-token-1234" } });
     expect(denied.statusCode).toBe(401);
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toEqual({ sessionsScanned: 2, sessionsChanged: 1, competitionsScanned: 3, competitionsChanged: 2 });
@@ -470,7 +486,7 @@ describe("wallet and notification API", () => {
       emailJob: async () => ({ scanned: 2, sent: 1, failed: 1 }),
     });
     const denied = await app.inject({ method: "POST", url: "/internal/jobs/email" });
-    const accepted = await app.inject({ method: "POST", url: "/internal/jobs/email", headers: { authorization: "Bearer internal-job-token-1234" } });
+    const accepted = await app.inject({ method: "POST", url: "/internal/jobs/email", headers: { authorization: "Bearer scheduler-oidc-token", "x-internal-job-token": "internal-job-token-1234" } });
     expect(denied.statusCode).toBe(401);
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toEqual({ scanned: 2, sent: 1, failed: 1 });

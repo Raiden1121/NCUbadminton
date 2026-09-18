@@ -1,14 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/index.js";
 
+const localSecrets = {
+  SESSION_TOKEN_PEPPER: "session-pepper-for-tests-1234567890",
+  QR_TOKEN_PEPPER: "qr-pepper-for-tests-1234567890",
+  PREMIUM_CODE_PEPPER: "premium-pepper-for-tests-1234567890",
+  INTERNAL_JOB_TOKEN: "internal-job-token-for-tests-1234567890",
+};
+
 describe("runtime configuration", () => {
-  it("loads safe local defaults", () => {
-    expect(loadConfig({ NODE_ENV: "development" }).SESSION_COOKIE_NAME).toBe("ncu_mis_session");
+  it("loads local configuration when all cryptographic secrets are explicit", () => {
+    expect(loadConfig({ NODE_ENV: "development", ...localSecrets }).SESSION_COOKIE_NAME).toBe("ncu_mis_session");
+  });
+
+  it("rejects local configuration when cryptographic secrets are missing", () => {
+    expect(() => loadConfig({ NODE_ENV: "development" })).toThrow(/SESSION_TOKEN_PEPPER|QR_TOKEN_PEPPER|PREMIUM_CODE_PEPPER/i);
   });
 
   it("treats blank optional integrations as disabled in development", () => {
     const config = loadConfig({
       NODE_ENV: "development",
+      ...localSecrets,
       PORTAL_CLIENT_ID: "",
       PORTAL_CLIENT_SECRET: "",
       GCS_BUCKET_NAME: "",
@@ -29,6 +41,7 @@ describe("runtime configuration", () => {
   it("loads Gmail SMTP credentials without exposing them as a client setting", () => {
     const config = loadConfig({
       NODE_ENV: "development",
+      ...localSecrets,
       GMAIL_SMTP_USER: "badminton.club@gmail.com",
       GMAIL_SMTP_APP_PASSWORD: "abcdefghijklmnop",
       EMAIL_FROM: "badminton.club@gmail.com",
@@ -40,6 +53,6 @@ describe("runtime configuration", () => {
   });
 
   it("does not allow production to fall back to local secrets or URLs", () => {
-    expect(() => loadConfig({ NODE_ENV: "production" })).toThrow(/production configuration is incomplete/i);
+    expect(() => loadConfig({ NODE_ENV: "production" })).toThrow(/required|production configuration is incomplete/i);
   });
 });

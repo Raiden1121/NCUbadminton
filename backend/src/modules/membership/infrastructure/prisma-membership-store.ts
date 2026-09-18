@@ -2,7 +2,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { canRedeemMembershipCode, createPremiumCodeValue, decryptPremiumCode, encryptPremiumCode, hashPremiumCode, membershipCodeExpiresAt, validateMembershipCodeRecipients, type PremiumCodeRedemptionStore } from "../domain/premium-code.js";
 import type { MembershipCodeEmailStatus, MembershipCodeRecipientView, MembershipCodeRecordView, MembershipCodeView, MembershipSnapshot, MembershipStore } from "../application/membership-service.js";
 import { AppError } from "../../../lib/errors.js";
-import { canIssueMembershipCode, isAdminRole, type MembershipCodeGrant } from "../../auth/domain/roles.js";
+import { canIssueMembershipCode, isAdminRole, isSuperAdminRole, type MembershipCodeGrant } from "../../auth/domain/roles.js";
 import { effectiveMembership } from "../domain/graduation.js";
 import { queueMembershipCodeEmailInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
 
@@ -47,8 +47,9 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
     return snapshot(row, new Date());
   }
 
-  async listCodes(): Promise<MembershipCodeRecordView[]> {
+  async listCodes(input?: { viewerRole?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" }): Promise<MembershipCodeRecordView[]> {
     const rows = await this.prisma.premiumCode.findMany({
+      ...(input?.viewerRole === "SUPER_ADMIN" ? {} : { where: { grant: "PREMIUM_MEMBERSHIP" } }),
       include: {
         recipientUser: { select: { id: true, displayName: true, portalIdentity: { select: { chineseName: true, email: true } } } },
         emailDelivery: { select: { status: true } },
@@ -81,10 +82,16 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
       if (!canRedeemMembershipCode({ recipientUserId: code.recipientUserId, userId: input.userId })) {
         throw invalidPremiumCode();
       }
+      if (code.grant !== "PREMIUM_MEMBERSHIP" && !code.recipientUserId) {
+        throw invalidPremiumCode();
+      }
 
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = CAST(${input.userId} AS uuid) FOR UPDATE`);
       const owner = await tx.user.findUnique({ where: { id: input.userId }, select: { id: true, role: true } });
       if (!owner) throw new AppError({ statusCode: 404, code: "USER_NOT_FOUND", message: "找不到會員帳號。" });
+      if (code.grant !== "PREMIUM_MEMBERSHIP" && isAdminRole(owner.role)) {
+        throw invalidPremiumCode();
+      }
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "Membership" WHERE "userId" = CAST(${input.userId} AS uuid) FOR UPDATE`);
       const membership = await tx.membership.findUnique({ where: { userId: input.userId } });
       if (!membership) {
@@ -155,9 +162,10 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
   async createCode(input: {
     createdById: string;
     grant: MembershipCodeGrant;
+    recipientUserId?: string;
     createdAt?: Date;
   }): Promise<MembershipCodeView> {
-    const [created] = await this.createCodes({ ...input, count: 1 });
+    const [created] = await this.createCodes({ ...input, count: 1, ...(input.recipientUserId ? { recipientUserIds: [input.recipientUserId] } : {}) });
     if (!created) throw new Error("Could not create membership code");
     return created;
   }
@@ -235,7 +243,7 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
             });
             const recipient = recipientUserId ? recipientById.get(recipientUserId) : undefined;
             const emailStatus = recipientUserId
-              ? await queueMembershipCodeEmailInTransaction(tx, { premiumCodeId: row.id, userId: recipientUserId, createdById: input.createdById })
+              ? await queueMembershipCodeEmailInTransaction(tx, { premiumCodeId: row.id, userId: recipientUserId, createdById: input.createdById, grant: input.grant })
               : "NOT_REQUESTED" as const;
             await tx.auditLog.create({
               data: {
@@ -269,8 +277,13 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
 
   async revokeCode(input: { codeId: string; actorAdminId: string }): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      const operator = await tx.user.findUnique({ where: { id: input.actorAdminId }, select: { role: true } });
+      if (!operator || !isAdminRole(operator.role)) throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以撤銷入會碼。" });
       const code = await tx.premiumCode.findUnique({ where: { id: input.codeId } });
       if (!code) throw new AppError({ statusCode: 404, code: "PREMIUM_CODE_NOT_FOUND", message: "找不到入會碼。" });
+      if (code.grant !== "PREMIUM_MEMBERSHIP" && !isSuperAdminRole(operator.role)) {
+        throw new AppError({ statusCode: 403, code: "SUPER_ADMIN_REQUIRED", message: "只有最高管理員可以管理角色入會碼。" });
+      }
       if (code.status !== "UNUSED") throw new AppError({ statusCode: 409, code: "PREMIUM_CODE_NOT_REVOCABLE", message: "此入會碼目前無法撤銷。" });
       const revoked = await tx.premiumCode.update({ where: { id: code.id }, data: { status: "REVOKED", revokedAt: new Date() } });
       await tx.auditLog.create({
@@ -293,6 +306,9 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "PremiumCode" WHERE "id" = CAST(${input.codeId} AS uuid) FOR UPDATE`);
       const code = await tx.premiumCode.findUnique({ where: { id: input.codeId }, include: { redemption: { select: { id: true } } } });
       if (!code) throw new AppError({ statusCode: 404, code: "PREMIUM_CODE_NOT_FOUND", message: "找不到入會碼。" });
+      if (code.grant !== "PREMIUM_MEMBERSHIP" && !isSuperAdminRole(operator.role)) {
+        throw new AppError({ statusCode: 403, code: "SUPER_ADMIN_REQUIRED", message: "只有最高管理員可以管理角色入會碼。" });
+      }
       if (code.status === "REDEEMED" || code.redemption) {
         throw new AppError({ statusCode: 409, code: "PREMIUM_CODE_REDEEMED_NOT_DELETABLE", message: "已兌換的入會碼不能永久刪除，必須保留會員資格與稽核紀錄。" });
       }

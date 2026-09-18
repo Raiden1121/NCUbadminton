@@ -5,6 +5,7 @@ const blankToUndefined = (value: unknown) => typeof value === "string" && value.
 const optionalString = z.preprocess(blankToUndefined, z.string().optional());
 const optionalEmail = z.preprocess(blankToUndefined, z.string().email().optional());
 const optionalSecret = z.preprocess(blankToUndefined, z.string().min(16).optional());
+const requiredSecret = z.preprocess(blankToUndefined, z.string().min(16));
 const optionalPort = z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(65535).optional());
 
 const envSchema = z.object({
@@ -12,9 +13,9 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   FRONTEND_URL: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: z.string().min(1).default("postgresql://badminton:badminton@localhost:5434/badminton?schema=public"),
-  SESSION_TOKEN_PEPPER: z.string().min(16).default("local-development-session-pepper"),
-  QR_TOKEN_PEPPER: z.string().min(16).default("local-development-qr-pepper"),
-  PREMIUM_CODE_PEPPER: z.string().min(16).default("local-development-premium-code-pepper"),
+  SESSION_TOKEN_PEPPER: requiredSecret,
+  QR_TOKEN_PEPPER: requiredSecret,
+  PREMIUM_CODE_PEPPER: requiredSecret,
   SESSION_COOKIE_NAME: z.string().min(1).default("ncu_mis_session"),
   CSRF_COOKIE_NAME: z.string().min(1).default("ncu_mis_csrf"),
   PORTAL_CLIENT_ID: optionalString,
@@ -31,6 +32,7 @@ const envSchema = z.object({
   GMAIL_SMTP_PORT: optionalPort,
   EMAIL_FROM: optionalEmail,
   INTERNAL_JOB_TOKEN: optionalSecret,
+  TRUST_PROXY_HOPS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(10).optional()),
   GCS_BUCKET_NAME: z.preprocess(blankToUndefined, z.string().min(1).optional()),
 });
 

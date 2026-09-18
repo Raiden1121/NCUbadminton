@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import type { MembershipCodeGrant } from "../../auth/domain/roles.js";
 
 export const MEMBERSHIP_CODE_VALIDITY_DAYS = 7;
 
@@ -7,9 +8,11 @@ export function validateMembershipCodeRecipients(input: {
   count: number;
   recipientUserIds?: string[];
 }): void {
-  if (!input.recipientUserIds || input.recipientUserIds.length === 0) return;
-  if (input.grant !== "PREMIUM_MEMBERSHIP") {
-    throw new Error("Only premium membership codes can target members");
+  if (!input.recipientUserIds || input.recipientUserIds.length === 0) {
+    if (input.grant !== "PREMIUM_MEMBERSHIP") {
+      throw new Error("Role membership codes must target designated members");
+    }
+    return;
   }
   if (input.recipientUserIds.length !== input.count) {
     throw new Error("Membership code recipient count must match generated code count");
@@ -23,14 +26,16 @@ export function canRedeemMembershipCode(input: { recipientUserId: string | null;
   return input.recipientUserId === null || input.recipientUserId === input.userId;
 }
 
-export function formatMembershipCodeEmail(input: { code: string; expiresAt: Date }): { subject: string; body: string } {
+export function formatMembershipCodeEmail(input: { code: string; expiresAt: Date; grant?: MembershipCodeGrant }): { subject: string; body: string } {
   const expiresOn = input.expiresAt.toISOString().slice(0, 10);
+  const grant = input.grant ?? "PREMIUM_MEMBERSHIP";
+  const grantLabel = grant === "SUPER_ADMIN_ROLE" ? "最高管理員" : grant === "ADMIN_ROLE" ? "管理員" : "高級會員";
   return {
-    subject: "NCU MIS 羽球社｜高級會員入會碼",
+    subject: `NCU MIS 羽球社｜${grantLabel}入會碼`,
     body: [
       "您好，",
       "",
-      "這是 NCU MIS 羽球社寄給您的高級會員入會碼：",
+      `這是 NCU MIS 羽球社寄給您的${grantLabel}入會碼：`,
       `入會碼：${input.code}`,
       `請於 ${expiresOn} 前登入平台完成兌換，每組入會碼只能使用一次。`,
       "",

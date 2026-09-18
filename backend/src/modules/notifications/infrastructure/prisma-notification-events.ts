@@ -44,7 +44,7 @@ export async function createImportantNotificationInTransaction(
 
 export async function queueMembershipCodeEmailInTransaction(
   tx: Prisma.TransactionClient,
-  input: { premiumCodeId: string; userId: string; createdById: string },
+  input: { premiumCodeId: string; userId: string; createdById: string; grant: "PREMIUM_MEMBERSHIP" | "ADMIN_ROLE" | "SUPER_ADMIN_ROLE" },
 ): Promise<MembershipCodeEmailQueueStatus> {
   const user = await tx.user.findUnique({
     where: { id: input.userId },
@@ -53,13 +53,14 @@ export async function queueMembershipCodeEmailInTransaction(
   if (!user) return "SKIPPED_NO_EMAIL";
 
   const hasEmail = Boolean(user.portalIdentity?.email);
+  const grantLabel = input.grant === "SUPER_ADMIN_ROLE" ? "最高管理員" : input.grant === "ADMIN_ROLE" ? "管理員" : "高級會員";
   const notification = await tx.notification.create({
     data: {
       audience: "INDIVIDUAL",
-      title: "高級會員入會碼",
+      title: `${grantLabel}入會碼`,
       body: hasEmail
-        ? "你的高級會員入會碼已排入 Email 寄送，請於 7 天內完成兌換。"
-        : "已建立你的高級會員入會碼，但 Portal 尚未提供 Email，請聯絡管理員取得代碼。",
+        ? `你的${grantLabel}入會碼已排入 Email 寄送，請於 7 天內完成兌換。`
+        : `已建立你的${grantLabel}入會碼，但 Portal 尚未提供 Email，請聯絡管理員取得代碼。`,
       important: true,
       createdById: input.createdById,
     },

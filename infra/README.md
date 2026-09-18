@@ -31,6 +31,7 @@ pulumi config set gmailSmtpUser YOUR_GMAIL_ACCOUNT@gmail.com
 pulumi config set gmailSmtpHost smtp.gmail.com
 pulumi config set gmailSmtpPort 465
 pulumi config set emailFrom YOUR_GMAIL_ACCOUNT@gmail.com
+pulumi config set trustProxyHops 1
 pulumi config set --secret dbPassword 'use-a-password-manager-generated-value'
 pulumi config set --secret gmailSmtpAppPassword 'your-16-character-gmail-app-password'
 pulumi config set --secret internalJobToken 'use-a-long-random-scheduler-token'
@@ -47,4 +48,4 @@ Cloud Run reads the following values from same-project Secret Manager secrets:
 - `ncu-mis-badminton-internal-job-token`
 - `ncu-mis-badminton-gmail-smtp-app-password`
 
-Create a version for each secret through the approved deployment secret flow before the first Cloud Run revision becomes ready. The `DATABASE_URL` version should point Prisma at the proxy inside the service, for example `postgresql://badminton:<url-encoded-password>@127.0.0.1:5432/badminton?schema=public`. Keep values out of `Pulumi.*.yaml`, Docker build args, frontend variables and logs. The Scheduler Authorization header uses the Pulumi-encrypted `internalJobToken`; it must match the corresponding Secret Manager value.
+Create a version for each secret through the approved deployment secret flow before the first Cloud Run revision becomes ready. The `DATABASE_URL` version should point Prisma at the proxy inside the service, for example `postgresql://badminton:<url-encoded-password>@127.0.0.1:5432/badminton?schema=public`. Keep values out of `Pulumi.*.yaml`, Docker build args, frontend variables and logs. Scheduler sends the shared token in `X-Internal-Job-Token`; its OIDC identity remains in `Authorization` and is enforced by Cloud Run IAM. Both values must be configured for the same deployment.

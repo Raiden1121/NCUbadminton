@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { loadConfig } from "@ncu-mis-badminton/config";
 import { loadRootEnv } from "../src/lib/load-env.js";
 import { createMembershipApplication } from "../src/modules/membership/application/membership-service.js";
 import { PrismaMembershipStore } from "../src/modules/membership/infrastructure/prisma-membership-store.js";
@@ -11,11 +12,12 @@ import { createCheckInApplication } from "../src/modules/check-in/application/ch
 import { PrismaCheckInStore } from "../src/modules/check-in/infrastructure/prisma-check-in-store.js";
 
 loadRootEnv();
+const config = loadConfig();
 
 const prisma = new PrismaClient();
-const sessionPepper = process.env.SESSION_TOKEN_PEPPER ?? "local-development-session-pepper";
-const codePepper = process.env.PREMIUM_CODE_PEPPER ?? sessionPepper;
-const qrPepper = process.env.QR_TOKEN_PEPPER ?? sessionPepper;
+const sessionPepper = config.SESSION_TOKEN_PEPPER;
+const codePepper = config.PREMIUM_CODE_PEPPER;
+const qrPepper = config.QR_TOKEN_PEPPER;
 const suffix = randomUUID();
 const portalId = BigInt(Date.now()) + BigInt(Math.floor(Math.random() * 1000));
 let adminId = "";

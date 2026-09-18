@@ -37,7 +37,7 @@ export const openApiDocument = {
       get: { tags: ["health"], responses: { "200": { $ref: "#/components/responses/Health" } } },
     },
     "/api/v1/openapi.json": {
-      get: { tags: ["health"], responses: { "200": { description: "OpenAPI document" } } },
+      get: { tags: ["health"], security: sessionSecurity, responses: { "200": { description: "OpenAPI document" }, "401": apiErrorResponse, "403": apiErrorResponse } },
     },
     "/api/v1/auth/portal": {
       get: {
@@ -584,7 +584,10 @@ export const openApiDocument = {
       PremiumCodeCreate: {
         type: "object",
         required: ["grant"],
-        properties: { grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] } },
+        properties: {
+          grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] },
+          recipientUserId: { type: "string", format: "uuid", description: "管理員角色入會碼必須指定的 Portal 會員。" },
+        },
       },
       PremiumCodeBatch: {
         type: "object",
@@ -592,7 +595,7 @@ export const openApiDocument = {
         properties: {
           grant: { type: "string", enum: ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"] },
           count: { type: "integer", minimum: 1, maximum: 50 },
-          recipientUserIds: { type: "array", minItems: 1, maxItems: 50, items: { type: "string", format: "uuid" }, description: "Premium membership only; one normal member per generated code" },
+          recipientUserIds: { type: "array", minItems: 1, maxItems: 50, items: { type: "string", format: "uuid" }, description: "每組 code 綁定一位一般會員；管理員角色 code 必填，Premium code 可選" },
         },
       },
       PremiumCode: {

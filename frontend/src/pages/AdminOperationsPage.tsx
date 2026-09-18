@@ -203,6 +203,8 @@ export function AdminOperationsPage() {
   const grantOptions: MembershipCodeGrant[] = isSuperAdminRole(me?.role)
     ? ["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]
     : ["PREMIUM_MEMBERSHIP"];
+  const roleCodeRequiresTarget = codeGrant !== "PREMIUM_MEMBERSHIP";
+  const codeUsesTargeting = roleCodeRequiresTarget || codeTargetingEnabled;
 
   const sessionMutation = useMutation({
     mutationFn: (input: AdminCourtSessionInput) => createAdminCourtSession(input),
@@ -236,7 +238,7 @@ export function AdminOperationsPage() {
 
   const codeMutation = useMutation({
     mutationFn: () => {
-      const targeted = codeTargetingEnabled && codeGrant === "PREMIUM_MEMBERSHIP";
+      const targeted = codeUsesTargeting;
       return createAdminMembershipCodes({
         grant: codeGrant,
         count: targeted ? selectedCodeUsers.length : Number(codeCount),
@@ -402,9 +404,9 @@ export function AdminOperationsPage() {
   function handleCodeSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCodeStatus(null);
-    const targeted = codeTargetingEnabled && codeGrant === "PREMIUM_MEMBERSHIP";
+    const targeted = codeUsesTargeting;
     if (targeted && selectedCodeUsers.length === 0) {
-      setCodeStatus({ kind: "error", message: "請至少選擇一位一般會員。" });
+      setCodeStatus({ kind: "error", message: roleCodeRequiresTarget ? "管理員角色入會碼必須指定會員。" : "請至少選擇一位一般會員。" });
       return;
     }
     const count = targeted ? selectedCodeUsers.length : Number(codeCount);
@@ -432,16 +434,16 @@ export function AdminOperationsPage() {
           <div className="operation-heading"><div><span className="eyebrow">MEMBERSHIP CODE</span><h3>產生入會碼</h3></div><div className="operation-heading-actions"><Link className="text-link" to="/admin/membership-codes">查看全部</Link><span className="operation-icon operation-icon-purple"><KeyRound aria-hidden="true" size={20} /></span></div></div>
           <form onSubmit={handleCodeSubmit}>
             <p className="operation-hint">建立後 7 天內可兌換，每組只能使用一次。入會碼會保留在後台清單，方便後續查看與管理。</p>
-            <label className="form-field"><span>入會碼種類</span><select value={codeGrant} onChange={(event) => { const nextGrant = event.target.value as MembershipCodeGrant; setCodeGrant(nextGrant); if (nextGrant !== "PREMIUM_MEMBERSHIP") { setCodeTargetingEnabled(false); setSelectedCodeUsers([]); } }}>{grantOptions.map((grant) => <option key={grant} value={grant}>{grantLabels[grant]}</option>)}</select></label>
+            <label className="form-field"><span>入會碼種類</span><select value={codeGrant} onChange={(event) => { const nextGrant = event.target.value as MembershipCodeGrant; setCodeGrant(nextGrant); setCodeTargetingEnabled(nextGrant !== "PREMIUM_MEMBERSHIP" || codeTargetingEnabled); setSelectedCodeUsers([]); }}>{grantOptions.map((grant) => <option key={grant} value={grant}>{grantLabels[grant]}</option>)}</select></label>
             {codeGrant === "PREMIUM_MEMBERSHIP" && <div className="operation-choice-group" role="radiogroup" aria-label="入會碼交付方式">
               <label className={codeTargetingEnabled ? "operation-choice operation-choice-active" : "operation-choice"}><input type="radio" name="membership-code-delivery" checked={codeTargetingEnabled} onChange={() => setCodeTargetingEnabled(true)} /><span><strong>指定一般會員並寄送</strong><small>每位會員一組，寄送至 Portal Email；可一次選擇多位。</small></span></label>
               <label className={!codeTargetingEnabled ? "operation-choice operation-choice-active" : "operation-choice"}><input type="radio" name="membership-code-delivery" checked={!codeTargetingEnabled} onChange={() => { setCodeTargetingEnabled(false); setSelectedCodeUsers([]); }} /><span><strong>通用入會碼，手動分享</strong><small>產生後可複製或使用手機分享。</small></span></label>
             </div>}
-            {codeTargetingEnabled && codeGrant === "PREMIUM_MEMBERSHIP" ? <MemberTargetPanel title="選擇一般會員" hint="每位選取的目前一般會員會取得一組獨立入會碼；有 Email 才會排入寄信。" emptyMessage="找不到符合的一般會員。" users={normalMembers} value={selectedCodeUsers} onChange={setSelectedCodeUsers} search={userSearch} onSearchChange={setUserSearch} isPending={usersQuery.isPending} isSuccess={usersQuery.isSuccess} isError={usersQuery.isError} balanceByUserId={null} balanceLoading={false} balanceError={false} matchedUserCount={users.length} ineligibleMessage="已找到帳號，但指定入會碼只適用目前的一般會員。" /> : <label className="form-field"><span>一次產生幾筆</span><input type="number" min="1" max="50" value={codeCount} onChange={(event) => setCodeCount(event.target.value)} required /> </label>}
-            {codeTargetingEnabled && codeGrant === "PREMIUM_MEMBERSHIP" && <p className="form-help">目前已選 {selectedCodeUsers.length} 位；送出後會為每位會員產生一組專屬代碼。</p>}
+            {codeUsesTargeting ? <MemberTargetPanel title={roleCodeRequiresTarget ? "選擇授予會員" : "選擇一般會員"} hint={roleCodeRequiresTarget ? "管理員角色入會碼會綁定指定會員，只有該 Portal 帳號可以兌換。" : "每位選取的目前一般會員會取得一組獨立入會碼；有 Email 才會排入寄信。"} emptyMessage="找不到符合的一般會員。" users={normalMembers} value={selectedCodeUsers} onChange={setSelectedCodeUsers} search={userSearch} onSearchChange={setUserSearch} isPending={usersQuery.isPending} isSuccess={usersQuery.isSuccess} isError={usersQuery.isError} balanceByUserId={null} balanceLoading={false} balanceError={false} matchedUserCount={users.length} ineligibleMessage="已找到帳號，但指定入會碼只適用目前的一般會員。" /> : <label className="form-field"><span>一次產生幾筆</span><input type="number" min="1" max="50" value={codeCount} onChange={(event) => setCodeCount(event.target.value)} required /> </label>}
+            {codeUsesTargeting && <p className="form-help">目前已選 {selectedCodeUsers.length} 位；送出後會為每位會員產生一組專屬代碼。</p>}
             {issuedCodes.length > 0 && <div className="issued-code-list"><div className="issued-code-list-heading"><span>本次已產生 {issuedCodes.length} 組</span><button className="text-button" type="button" onClick={() => { clearIssuedMembershipCodes(); setCodeStatus(null); }}>清除</button></div>{issuedCodes.map((code) => <div className="issued-code" key={code.id}><span>{grantLabels[code.grant]} · 有效至 {new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(code.expiresAt))}</span>{code.recipient && <small className="issued-code-recipient">寄送給 {code.recipient.name}{code.recipient.email ? ` · ${code.recipient.email}` : ""} · {membershipCodeEmailStatusLabel(code.emailStatus)}</small>}<strong>{code.code}</strong><div className="issued-code-actions"><button className="button button-quiet" type="button" onClick={() => void copyMembershipCode(code)}>複製</button><button className="button button-quiet" type="button" onClick={() => void shareMembershipCode(code)}>分享</button></div></div>)}</div>}
             <StatusMessage status={codeStatus} />
-            <button className="button button-primary" type="submit" disabled={codeMutation.isPending || (codeTargetingEnabled && selectedCodeUsers.length === 0)}>{codeMutation.isPending ? "產生中…" : "產生入會碼"}</button>
+            <button className="button button-primary" type="submit" disabled={codeMutation.isPending || (codeUsesTargeting && selectedCodeUsers.length === 0)}>{codeMutation.isPending ? "產生中…" : "產生入會碼"}</button>
           </form>
         </article>}
 

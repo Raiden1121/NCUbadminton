@@ -22,7 +22,7 @@ const config = {
   PORTAL_SCOPES: "identifier chinese-name student-id academy-records faculty-records email",
 };
 
-function createAuthApplication(role: "MEMBER" | "ADMIN" = "MEMBER"): AuthApplication {
+function createAuthApplication(role: "MEMBER" | "ADMIN" | "SUPER_ADMIN" = "MEMBER"): AuthApplication {
   return {
     beginPortalLogin: async () => ({
       authorizationUrl: "https://portal.example/authorize?state=state-1",
@@ -181,9 +181,13 @@ describe("API application", () => {
   it("lists and permanently deletes membership codes for an admin", async () => {
     let deletedCodeId = "";
     const codeId = "00000000-0000-4000-8000-000000000001";
+    let viewerRole: string | undefined;
     const membership = {
       ...createMembershipApplication(),
-      listCodes: async () => [{ id: codeId, code: "NCU-1234", codePrefix: "NCU-1234", grant: "PREMIUM_MEMBERSHIP" as const, status: "UNUSED" as const, expiresAt: new Date("2026-09-23T00:00:00.000Z"), createdAt: new Date("2026-09-16T00:00:00.000Z"), redeemedAt: null, revokedAt: null }],
+      listCodes: async (input?: { viewerRole?: string }) => {
+        viewerRole = input?.viewerRole;
+        return [{ id: codeId, code: "NCU-1234", codePrefix: "NCU-1234", grant: "PREMIUM_MEMBERSHIP" as const, status: "UNUSED" as const, expiresAt: new Date("2026-09-23T00:00:00.000Z"), createdAt: new Date("2026-09-16T00:00:00.000Z"), redeemedAt: null, revokedAt: null }];
+      },
       deleteCode: async (input: { codeId: string }) => { deletedCodeId = input.codeId; },
     };
     app = await buildApp({ config, auth: createAuthApplication("ADMIN"), membership });
@@ -192,6 +196,7 @@ describe("API application", () => {
 
     expect(list.statusCode).toBe(200);
     expect(list.json()[0]).toMatchObject({ code: "NCU-1234", status: "UNUSED" });
+    expect(viewerRole).toBe("ADMIN");
     expect(deletion.statusCode).toBe(204);
     expect(deletedCodeId).toBe(codeId);
   });
@@ -232,5 +237,97 @@ describe("API application", () => {
     expect(response.statusCode).toBe(201);
     expect(receivedRecipients).toEqual(["00000000-0000-4000-8000-000000000001"]);
     expect(response.json()[0]).toMatchObject({ emailStatus: "PENDING", recipient: { email: "member@example.test" } });
+  });
+
+  it("does not allow an admin to create administrator role codes", async () => {
+    let called = false;
+    const membership = {
+      ...createMembershipApplication(),
+      createCode: async () => {
+        called = true;
+        throw new Error("should not be called");
+      },
+    };
+    app = await buildApp({ config, auth: createAuthApplication("ADMIN"), membership });
+    for (const grant of ["ADMIN_ROLE", "SUPER_ADMIN_ROLE"] as const) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/premium-codes",
+        headers: {
+          cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+          origin: config.FRONTEND_URL,
+          "x-csrf-token": "csrf-token",
+        },
+        payload: { grant, recipientUserId: "00000000-0000-4000-8000-000000000001" },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error.code).toBe("SUPER_ADMIN_REQUIRED");
+    }
+    expect(called).toBe(false);
+  });
+
+  it("requires a designated member for a super-admin role code", async () => {
+    app = await buildApp({ config, auth: createAuthApplication("SUPER_ADMIN"), membership: createMembershipApplication() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/premium-codes/batch",
+      headers: {
+        cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf-token",
+      },
+      payload: { grant: "SUPER_ADMIN_ROLE", count: 1 },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("allows a super admin to create a role code bound to its selected member", async () => {
+    let received: { grant?: string; recipientUserIds?: string[] } | undefined;
+    const membership = {
+      ...createMembershipApplication(),
+      createCodes: async (input: { grant: string; recipientUserIds?: string[] }) => {
+        received = input;
+        return [{
+          id: "role-code-1",
+          code: "NCU-ROLE1",
+          codePrefix: "NCU-ROLE1",
+          grant: "ADMIN_ROLE" as const,
+          expiresAt: new Date("2026-09-23T00:00:00.000Z"),
+          recipient: { userId: "00000000-0000-4000-8000-000000000001", name: "一般會員", email: null },
+          emailStatus: "SKIPPED_NO_EMAIL" as const,
+        }];
+      },
+    };
+    app = await buildApp({ config, auth: createAuthApplication("SUPER_ADMIN"), membership });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/premium-codes/batch",
+      headers: {
+        cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf-token",
+      },
+      payload: { grant: "ADMIN_ROLE", count: 1, recipientUserIds: ["00000000-0000-4000-8000-000000000001"] },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(received).toMatchObject({ grant: "ADMIN_ROLE", count: 1, recipientUserIds: ["00000000-0000-4000-8000-000000000001"] });
+  });
+
+  it("protects the production OpenAPI document with super-admin authentication", async () => {
+    const productionConfig = {
+      ...config,
+      NODE_ENV: "production" as const,
+      FRONTEND_URL: "https://badminton.example",
+      PORTAL_REDIRECT_URI: "https://badminton.example/api/v1/auth/portal/callback",
+    };
+    app = await buildApp({ config: productionConfig, auth: createAuthApplication() });
+    const response = await app.inject({ method: "GET", url: "/api/v1/openapi.json" });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe("AUTH_REQUIRED");
   });
 });

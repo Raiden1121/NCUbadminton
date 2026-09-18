@@ -30,7 +30,7 @@ import type {
   AdminUserActivityView,
 } from "./modules/admin/application/admin-service.js";
 import type { StorageApplication, SignedUpload } from "./modules/storage/application/storage-service.js";
-import { isAdminRole } from "./modules/auth/domain/roles.js";
+import { isAdminRole, isSuperAdminRole } from "./modules/auth/domain/roles.js";
 import type { AccountingApplication, CashLedgerEntryView } from "./modules/accounting/application/accounting-service.js";
 
 const callbackQuerySchema = z.object({
@@ -126,12 +126,18 @@ function requireAdmin(user: MeResponse): void {
   }
 }
 
+function requireSuperAdmin(user: MeResponse): void {
+  if (!isSuperAdminRole(user.role)) {
+    throw new AppError({ statusCode: 403, code: "SUPER_ADMIN_REQUIRED", message: "只有最高管理員可以執行這項操作。" });
+  }
+}
+
 function requireInternalJob(request: { headers: Record<string, string | string[] | undefined> }, config: AppConfig): void {
   const configured = config.INTERNAL_JOB_TOKEN;
-  const value = request.headers.authorization;
-  const authorization = Array.isArray(value) ? value[0] : value;
-  const expected = configured ? `Bearer ${configured}` : "";
-  const actualBuffer = Buffer.from(authorization ?? "");
+  const value = request.headers["x-internal-job-token"];
+  const token = Array.isArray(value) ? value[0] : value;
+  const expected = configured ?? "";
+  const actualBuffer = Buffer.from(token ?? "");
   const expectedBuffer = Buffer.from(expected);
   if (!configured || actualBuffer.length !== expectedBuffer.length || !timingSafeEqual(actualBuffer, expectedBuffer)) {
     throw new AppError({ statusCode: 401, code: "INTERNAL_JOB_UNAUTHORIZED", message: "內部工作請求未通過驗證。" });
@@ -139,12 +145,25 @@ function requireInternalJob(request: { headers: Record<string, string | string[]
 }
 
 const premiumCodeRedeemSchema = z.object({ code: z.string().trim().min(1).max(128) });
-const premiumCodeCreateSchema = z.object({
+const premiumCodeCreateBaseSchema = z.object({
   grant: z.enum(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]),
+  recipientUserId: z.string().uuid().optional(),
 });
-const premiumCodeBatchSchema = premiumCodeCreateSchema.extend({
+const premiumCodeCreateSchema = premiumCodeCreateBaseSchema.superRefine((value, context) => {
+  if (value.grant !== "PREMIUM_MEMBERSHIP" && !value.recipientUserId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["recipientUserId"], message: "管理員角色入會碼必須指定會員。" });
+  }
+});
+const premiumCodeBatchSchema = premiumCodeCreateBaseSchema.extend({
   count: z.coerce.number().int().min(1).max(50),
   recipientUserIds: z.array(z.string().uuid()).min(1).max(50).optional(),
+}).superRefine((value, context) => {
+  if (value.grant !== "PREMIUM_MEMBERSHIP" && (!value.recipientUserIds || value.recipientUserIds.length === 0)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["recipientUserIds"], message: "管理員角色入會碼必須指定會員。" });
+  }
+  if (value.recipientUserId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["recipientUserId"], message: "批次入會碼請使用 recipientUserIds。" });
+  }
 });
 const sessionRangeQuerySchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
@@ -380,12 +399,14 @@ function serializeAdminUserActivity(view: AdminUserActivityView) {
 }
 
 export async function buildApp({ config, auth, membership, reservations, checkIn, wallet, notifications, competitions, admin, cleanupJob, noShowJob, emailJob, storage, accounting }: AppDependencies): Promise<FastifyInstance> {
+  const trustedProxyHops = config.TRUST_PROXY_HOPS ?? (config.NODE_ENV === "production" ? 1 : 0);
   const app = Fastify({
     logger: config.NODE_ENV === "test" ? false : {
       level: "info",
-      redact: ["req.headers.authorization", "req.headers.cookie", "res.headers.set-cookie"],
+      redact: ["req.headers.authorization", "req.headers.x-internal-job-token", "req.headers.cookie", "res.headers.set-cookie"],
     },
     requestIdHeader: "x-request-id",
+    trustProxy: trustedProxyHops > 0 ? (_address, hop) => hop < trustedProxyHops : false,
   });
 
   await app.register(cookie);
@@ -444,7 +465,13 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
   });
 
   app.get("/api/v1/healthz", async () => ({ status: "ok" }));
-  app.get("/api/v1/openapi.json", async () => openApiDocument);
+  app.get("/api/v1/openapi.json", async (request) => {
+    if (config.NODE_ENV === "production") {
+      const user = await requireUser(request, config, auth);
+      requireSuperAdmin(user);
+    }
+    return openApiDocument;
+  });
 
   if (noShowJob) {
     app.post("/internal/jobs/no-show", async (request, reply) => {
@@ -467,7 +494,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     });
   }
 
-  app.get("/api/v1/auth/portal", async (request, reply) => {
+  app.get("/api/v1/auth/portal", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
     const rawReturnPath = (request.query as { returnPath?: unknown } | undefined)?.returnPath;
     const returnPath = returnPathSchema.parse(rawReturnPath);
     const result = await auth.beginPortalLogin(returnPath ? { returnPath } : undefined);
@@ -475,7 +502,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     return reply.redirect(result.authorizationUrl);
   });
 
-  app.get("/api/v1/auth/portal/callback", async (request, reply) => {
+  app.get("/api/v1/auth/portal/callback", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
     const query = callbackQuerySchema.parse(request.query);
     if (query.error || !query.code || !query.state) {
       throw new AppError({
@@ -516,7 +543,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       };
     });
 
-    app.post("/api/v1/membership/premium-codes/redeem", async (request, reply) => {
+    app.post("/api/v1/membership/premium-codes/redeem", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
       await requireCsrf(request, config, auth);
       const user = await requireUser(request, config, auth);
       const body = premiumCodeRedeemSchema.parse(request.body);
@@ -532,27 +559,32 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       const user = await requireUser(request, config, auth);
       requireAdmin(user);
       if (!membership.listCodes) throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_LIST_UNAVAILABLE", message: "入會碼清單功能尚未啟用。" });
-      const results = await membership.listCodes();
-      return results.map(serializeMembershipCode);
+      const results = await membership.listCodes({ viewerRole: user.role });
+      return results
+        .filter((result) => user.role === "SUPER_ADMIN" || result.grant === "PREMIUM_MEMBERSHIP")
+        .map(serializeMembershipCode);
     });
 
-    app.post("/api/v1/admin/premium-codes", async (request, reply) => {
+    app.post("/api/v1/admin/premium-codes", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
       await requireCsrf(request, config, auth);
       const user = await requireUser(request, config, auth);
       requireAdmin(user);
       const body = premiumCodeCreateSchema.parse(request.body);
+      if (body.grant !== "PREMIUM_MEMBERSHIP") requireSuperAdmin(user);
       const result = await membership.createCode({
         createdById: user.id,
         grant: body.grant,
+        ...(body.recipientUserId ? { recipientUserId: body.recipientUserId } : {}),
       });
       return reply.status(201).send(serializeMembershipCode(result));
     });
 
-    app.post("/api/v1/admin/premium-codes/batch", async (request, reply) => {
+    app.post("/api/v1/admin/premium-codes/batch", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
       await requireCsrf(request, config, auth);
       const user = await requireUser(request, config, auth);
       requireAdmin(user);
       const body = premiumCodeBatchSchema.parse(request.body);
+      if (body.grant !== "PREMIUM_MEMBERSHIP") requireSuperAdmin(user);
       if (!membership.createCodes) throw new AppError({ statusCode: 501, code: "MEMBERSHIP_CODE_BATCH_UNAVAILABLE", message: "批次入會碼功能尚未啟用。" });
       const results = await membership.createCodes({
         createdById: user.id,
@@ -1056,7 +1088,7 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
     app.post("/api/v1/admin/users/:userId/role", async (request, reply) => {
       await requireCsrf(request, config, auth);
       const actor = await requireUser(request, config, auth);
-      requireAdmin(actor);
+      requireSuperAdmin(actor);
       const params = userIdParamSchema.parse(request.params);
       const body = roleBodySchema.parse(request.body);
       await admin.changeRole({ actorAdminId: actor.id, targetUserId: params.userId, role: body.role });

@@ -16,8 +16,19 @@ describe("targeted membership codes", () => {
     expect(() => validateMembershipCodeRecipients({
       grant: "ADMIN_ROLE",
       count: 1,
+    })).toThrow("Role membership codes must target designated members");
+
+    expect(() => validateMembershipCodeRecipients({
+      grant: "SUPER_ADMIN_ROLE",
+      count: 1,
       recipientUserIds: ["member-1"],
-    })).toThrow("Only premium membership codes can target members");
+    })).not.toThrow();
+
+    expect(() => validateMembershipCodeRecipients({
+      grant: "ADMIN_ROLE",
+      count: 2,
+      recipientUserIds: ["member-1"],
+    })).toThrow("Membership code recipient count must match generated code count");
   });
 
   it("only allows the designated recipient to redeem a targeted code", () => {
@@ -35,5 +46,13 @@ describe("targeted membership codes", () => {
     expect(email.subject).toContain("入會碼");
     expect(email.body).toContain("NCU-SECRET");
     expect(email.body).toContain("2026-09-23");
+
+    const roleEmail = formatMembershipCodeEmail({
+      code: "NCU-ROLE",
+      grant: "ADMIN_ROLE",
+      expiresAt: new Date("2026-09-23T08:00:00.000Z"),
+    });
+    expect(roleEmail.subject).toContain("管理員");
+    expect(roleEmail.body).toContain("管理員入會碼");
   });
 });

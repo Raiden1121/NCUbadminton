@@ -52,9 +52,9 @@ PORTAL_CLIENT_ID=由 Portal 提供
 PORTAL_CLIENT_SECRET=由 Portal 提供
 PORTAL_REDIRECT_URI=http://localhost:3000/api/v1/auth/portal/callback
 PORTAL_SCOPES=identifier chinese-name student-id academy-records faculty-records email
-SESSION_TOKEN_PEPPER=至少 16 字元的隨機值
-QR_TOKEN_PEPPER=與 session 不同的至少 16 字元隨機值
-PREMIUM_CODE_PEPPER=與其他 secret 不同的至少 16 字元隨機值
+SESSION_TOKEN_PEPPER=至少 16 字元的隨機值，建議 64 個十六進位字元
+QR_TOKEN_PEPPER=與 session 不同的至少 16 字元隨機值，建議 64 個十六進位字元
+PREMIUM_CODE_PEPPER=與其他 secret 不同的至少 16 字元隨機值，建議 64 個十六進位字元
 ```
 
 套用 migration 並啟動服務：

@@ -15,6 +15,7 @@ portal_auth_url = config.get("portalAuthUrl") or "https://portal.ncu.edu.tw/oaut
 portal_token_url = config.get("portalTokenUrl") or "https://portal.ncu.edu.tw/oauth2/token"
 portal_userinfo_url = config.get("portalUserinfoUrl") or "https://portal.ncu.edu.tw/apis/oauth/v1/info"
 portal_scopes = config.get("portalScopes") or "identifier chinese-name student-id academy-records faculty-records email"
+trust_proxy_hops = config.get("trustProxyHops") or "1"
 gmail_smtp_user = config.require("gmailSmtpUser")
 gmail_smtp_host = config.get("gmailSmtpHost") or "smtp.gmail.com"
 gmail_smtp_port = config.get_int("gmailSmtpPort") or 465
@@ -209,6 +210,7 @@ api = gcp.cloudrunv2.Service(
                     gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="NODE_ENV", value="production"),
                     gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_PROJECT_ID", value=project_id),
                     gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_REGION", value=region),
+                    gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="TRUST_PROXY_HOPS", value=trust_proxy_hops),
                     gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="FRONTEND_URL", value=frontend_url),
                     gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_CLIENT_ID", value=portal_client_id),
                     gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_AUTH_URL", value=portal_auth_url),
@@ -275,7 +277,7 @@ no_show_job = gcp.cloudscheduler.Job(
     http_target=gcp.cloudscheduler.JobHttpTargetArgs(
         uri=api.uri.apply(lambda uri: f"{uri}/internal/jobs/no-show"),
         http_method="POST",
-        headers=internal_job_token.apply(lambda token: {"authorization": f"Bearer {token}"}),
+        headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
         oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
     ),
 )
@@ -289,7 +291,7 @@ cleanup_job = gcp.cloudscheduler.Job(
     http_target=gcp.cloudscheduler.JobHttpTargetArgs(
         uri=api.uri.apply(lambda uri: f"{uri}/internal/jobs/cleanup"),
         http_method="POST",
-        headers=internal_job_token.apply(lambda token: {"authorization": f"Bearer {token}"}),
+        headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
         oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
     ),
 )

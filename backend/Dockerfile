@@ -1,6 +1,9 @@
-FROM node:20-bookworm-slim AS build
+FROM node:22-bookworm-slim AS build
 
 WORKDIR /workspace
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY backend/package.json backend/package.json
 COPY backend/packages/api-contract/package.json backend/packages/api-contract/package.json
@@ -12,11 +15,17 @@ COPY backend backend
 RUN npx prisma generate --schema backend/prisma/schema.prisma
 RUN npm --workspace backend run build
 
-FROM node:20-bookworm-slim AS runtime
+FROM build AS runtime-deps
+RUN npm prune --omit=dev
+
+FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /workspace
-COPY --from=build /workspace/package.json /workspace/package-lock.json /workspace/tsconfig.base.json ./
-COPY --from=build /workspace/node_modules ./node_modules
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=runtime-deps /workspace/package.json /workspace/package-lock.json ./
+COPY --from=runtime-deps /workspace/node_modules ./node_modules
 COPY --from=build /workspace/backend/package.json backend/package.json
 COPY --from=build /workspace/backend/dist backend/dist
 COPY --from=build /workspace/backend/prisma backend/prisma

@@ -54,6 +54,7 @@ export interface MembershipApplication {
   createCode(input: {
     createdById: string;
     grant: MembershipCodeGrant;
+    recipientUserId?: string;
     createdAt?: Date;
   }): Promise<MembershipCodeView>;
   createCodes?(input: {
@@ -63,7 +64,7 @@ export interface MembershipApplication {
     recipientUserIds?: string[];
     createdAt?: Date;
   }): Promise<MembershipCodeView[]>;
-  listCodes?(): Promise<MembershipCodeRecordView[]>;
+  listCodes?(input?: { viewerRole?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" }): Promise<MembershipCodeRecordView[]>;
   revokeCode(input: { codeId: string; actorAdminId: string }): Promise<void>;
   deleteCode?(input: { codeId: string; actorAdminId: string }): Promise<void>;
 }
@@ -73,6 +74,7 @@ export interface MembershipStore extends PremiumCodeRedemptionStore {
   createCode(input: {
     createdById: string;
     grant: MembershipCodeGrant;
+    recipientUserId?: string;
     createdAt?: Date;
   }): Promise<MembershipCodeView>;
   createCodes?(input: {
@@ -82,7 +84,7 @@ export interface MembershipStore extends PremiumCodeRedemptionStore {
     recipientUserIds?: string[];
     createdAt?: Date;
   }): Promise<MembershipCodeView[]>;
-  listCodes?(): Promise<MembershipCodeRecordView[]>;
+  listCodes?(input?: { viewerRole?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" }): Promise<MembershipCodeRecordView[]>;
   revokeCode(input: { codeId: string; actorAdminId: string }): Promise<void>;
   deleteCode?(input: { codeId: string; actorAdminId: string }): Promise<void>;
 }
@@ -114,11 +116,16 @@ export function createMembershipApplication(input: {
       });
     },
 
-    async createCode({ createdById, grant, createdAt }) {
+    async createCode({ createdById, grant, recipientUserId, createdAt }) {
       if (grant !== "PREMIUM_MEMBERSHIP" && grant !== "ADMIN_ROLE" && grant !== "SUPER_ADMIN_ROLE") {
         throw new AppError({ statusCode: 400, code: "MEMBERSHIP_CODE_GRANT_INVALID", message: "入會碼類型不正確。" });
       }
-      return input.store.createCode({ createdById, grant, createdAt: createdAt ?? now() });
+      try {
+        validateMembershipCodeRecipients({ grant, count: 1, ...(recipientUserId ? { recipientUserIds: [recipientUserId] } : {}) });
+      } catch (error) {
+        throw new AppError({ statusCode: 400, code: "MEMBERSHIP_CODE_RECIPIENTS_INVALID", message: error instanceof Error ? error.message : "入會碼收件會員設定不正確。" });
+      }
+      return input.store.createCode({ createdById, grant, ...(recipientUserId ? { recipientUserId } : {}), createdAt: createdAt ?? now() });
     },
 
     async createCodes({ createdById, grant, count, recipientUserIds, createdAt }) {
@@ -144,7 +151,7 @@ export function createMembershipApplication(input: {
       return results;
     },
 
-    ...(input.store.listCodes ? { listCodes: () => input.store.listCodes!() } : {}),
+    ...(input.store.listCodes ? { listCodes: (value?: { viewerRole?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" }) => input.store.listCodes!(value) } : {}),
     revokeCode: (value) => input.store.revokeCode(value),
     ...(input.store.deleteCode ? { deleteCode: (value: { codeId: string; actorAdminId: string }) => input.store.deleteCode!(value) } : {}),
   };

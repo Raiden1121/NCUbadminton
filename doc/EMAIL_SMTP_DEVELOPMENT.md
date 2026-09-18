@@ -91,7 +91,7 @@ Gmail SMTP connection verified.
 
 ```bash
 curl -i -X POST http://localhost:3000/internal/jobs/email \
-  -H "Authorization: Bearer <你的 INTERNAL_JOB_TOKEN>"
+  -H "X-Internal-Job-Token: <你的 INTERNAL_JOB_TOKEN>"
 ```
 
 預期回應類似：

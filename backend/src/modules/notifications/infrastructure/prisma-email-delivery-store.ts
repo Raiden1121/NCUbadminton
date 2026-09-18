@@ -31,7 +31,7 @@ export class PrismaEmailDeliveryStore implements EmailDeliveryStore {
         include: {
           notification: true,
           user: { include: { portalIdentity: { select: { email: true } } } },
-          premiumCode: { select: { codeCiphertext: true, expiresAt: true } },
+          premiumCode: { select: { codeCiphertext: true, expiresAt: true, grant: true } },
         },
         orderBy: { createdAt: "asc" },
       });
@@ -43,6 +43,7 @@ export class PrismaEmailDeliveryStore implements EmailDeliveryStore {
         const message = formatMembershipCodeEmail({
           code: decryptPremiumCode(row.premiumCode.codeCiphertext, this.codePepper),
           expiresAt: row.premiumCode.expiresAt ?? new Date(),
+          grant: row.premiumCode.grant,
         });
         return [{ id: row.id, email, subject: message.subject, body: message.body }];
       });
