@@ -22,7 +22,9 @@ describe("OpenAPI contract", () => {
     expect(openApiDocument.paths["/api/v1/admin/court-sessions/{id}"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/competitions/{competitionId}"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/dashboard/details"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/admin/penalties/{penaltyId}/reset"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/court-sessions/{id}/details"]).toBeDefined();
+    expect(openApiDocument.paths["/api/v1/court-sessions/{id}/participants"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/court-sessions/{id}/reservations"].post.requestBody.required).toBe(true);
     expect(openApiDocument.paths["/api/v1/admin/users/{userId}/activity"]).toBeDefined();
     expect(openApiDocument.paths["/api/v1/admin/audit-logs"]).toBeDefined();
@@ -33,6 +35,9 @@ describe("OpenAPI contract", () => {
     const schemas = openApiDocument.components.schemas;
     expect(schemas.ApiError.properties.error.properties.details).toBeDefined();
     expect(schemas.CourtSession.required).toEqual(expect.arrayContaining(["id", "startsAt", "endsAt", "capacity", "pricing", "status"]));
+    expect(schemas.CourtSessionParticipants.properties.participants).toBeDefined();
+    expect(schemas.SessionParticipant.properties.email).toBeUndefined();
+    expect(schemas.SessionParticipant.properties.studentId).toBeUndefined();
     expect(schemas.Reservation.required).toEqual(expect.arrayContaining(["id", "courtSessionId", "status", "rank", "waitlistPosition"]));
     expect(schemas.Reservation.required).toContain("paymentPreference");
     expect(schemas.ReservationCreate.required).toEqual(["paymentPreference"]);
@@ -40,6 +45,9 @@ describe("OpenAPI contract", () => {
     expect(schemas.Wallet.properties.transactions).toBeDefined();
     expect(schemas.AdminUser.required).toEqual(expect.arrayContaining(["id", "role", "membershipTier", "chineseName"]));
     expect(schemas.Me.properties.role.enum).toContain("SUPER_ADMIN");
+    expect(schemas.ViolationSummary.required).toEqual(expect.arrayContaining(["recentCount", "noShowCount", "lateCancelCount", "activePenaltyEndsAt"]));
+    expect(schemas.ViolationSummary.properties.noShowCount).toBeDefined();
+    expect(schemas.ViolationSummary.properties.lateCancelCount).toBeDefined();
     expect(schemas.PortalProfile.required).toEqual(expect.arrayContaining(["department", "grade"]));
     expect(schemas.Me.properties.avatarUrl).toBeUndefined();
     expect(schemas.PremiumCodeCreate.required).toEqual(["grant"]);
@@ -51,6 +59,7 @@ describe("OpenAPI contract", () => {
     expect(schemas.CashSummary.properties.entries).toBeDefined();
     expect(schemas.CashLedgerEntry.properties.kind.enum).toContain("TOKEN_REFUND");
     expect(schemas.CashLedgerEntry.required).toEqual(expect.arrayContaining(["status", "voidedAt", "voidedById", "voidReason", "replacementOfId"]));
+    expect(schemas.PenaltyReset.required).toEqual(["reason"]);
     expect(schemas.AdminDashboardDetails.properties.sessions).toBeDefined();
     expect(schemas.AdminSessionDetails.properties.payments).toBeDefined();
     expect(schemas.AdminUserActivity.properties.walletTransactions).toBeDefined();

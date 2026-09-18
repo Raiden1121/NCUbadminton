@@ -5,6 +5,7 @@ import { getAcademicProfile } from "../domain/portal-identity.js";
 import type { NormalizedPortalIdentity, PortalRecord } from "../domain/portal-identity.js";
 import type { ProvisionedAccount } from "../application/provision-user.js";
 import { effectiveMembership } from "../../membership/domain/graduation.js";
+import { violationCyclePeriod } from "../../violations/domain/penalty.js";
 
 const PROVIDER = "ncu-portal";
 
@@ -20,12 +21,21 @@ function toRecord(value: Prisma.JsonValue | null | undefined): Record<string, un
 function toAccount(user: {
   id: string;
   role: "MEMBER" | "ADMIN" | "SUPER_ADMIN";
-  membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null } | null;
+  membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt?: Date | null } | null;
 }): ProvisionedAccount {
+  const membership = user.membership
+    ? effectiveMembership({
+        role: user.role,
+        tier: user.membership.tier,
+        premiumExpiresAt: user.membership.premiumExpiresAt,
+        expectedGraduationAt: user.membership.expectedGraduationAt ?? null,
+        now: new Date(),
+      })
+    : { tier: "NORMAL" as const, expiresAt: null };
   return {
     id: user.id,
     role: user.role,
-    membershipTier: user.membership?.tier ?? "NORMAL",
+    membershipTier: membership.tier,
     membershipExpiresAt: user.membership?.premiumExpiresAt ?? null,
   };
 }
@@ -192,18 +202,33 @@ export class PrismaAuthStore implements AuthStore {
   }
 
   async getMe(userId: string): Promise<MeResponse | null> {
+    const now = new Date();
+    const violationCycle = violationCyclePeriod(now);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { portalIdentity: true, membership: true },
+      include: {
+        portalIdentity: true,
+        membership: true,
+        violations: {
+          where: { occurredAt: { gte: violationCycle.startAt, lt: violationCycle.endAt } },
+          select: { id: true, type: true },
+        },
+        penalties: {
+          where: { startAt: { lte: now }, endAt: { gt: now } },
+          select: { endAt: true },
+          orderBy: { endAt: "desc" },
+          take: 1,
+        },
+      },
     });
     if (!user) return null;
-    const now = new Date();
     const academicProfile = getAcademicProfile({
       academyRecords: user.portalIdentity?.academyRecords,
       facultyRecords: user.portalIdentity?.facultyRecords,
     });
     const membership = user.membership
       ? effectiveMembership({
+          role: user.role,
           tier: user.membership.tier,
           premiumExpiresAt: user.membership.premiumExpiresAt,
           expectedGraduationAt: user.membership.expectedGraduationAt,
@@ -218,6 +243,12 @@ export class PrismaAuthStore implements AuthStore {
         tier: membership.tier,
         expiresAt: membership.expiresAt?.toISOString() ?? null,
         expectedGraduationAt: user.membership?.expectedGraduationAt?.toISOString() ?? null,
+      },
+      violationSummary: {
+        recentCount: user.violations.length,
+        noShowCount: user.violations.filter((violation) => violation.type === "NO_SHOW").length,
+        lateCancelCount: user.violations.filter((violation) => violation.type === "LATE_CANCEL").length,
+        activePenaltyEndsAt: user.penalties[0]?.endAt.toISOString() ?? null,
       },
       portal: {
         identifier: user.portalIdentity?.identifier ?? null,

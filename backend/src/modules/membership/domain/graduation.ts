@@ -47,11 +47,16 @@ export function parseExpectedGraduationAt(records: PortalRecord | null): Date | 
 }
 
 export function effectiveMembership(input: {
+  role?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" | undefined;
   tier: "NORMAL" | "PREMIUM";
   premiumExpiresAt: Date | null;
   expectedGraduationAt: Date | null;
   now: Date;
 }): EffectiveMembership {
+  if (input.role === "ADMIN" || input.role === "SUPER_ADMIN") {
+    return { tier: "PREMIUM", expiresAt: null };
+  }
+
   // Portal is the source of truth for whether the account still exists. The
   // Portal API does not provide a reliable graduation date, so local
   // graduation/expiry fields must not deactivate an authenticated Premium

@@ -14,6 +14,10 @@ type CashLedgerRow = {
   direction: CashLedgerEntryView["direction"];
   amount: number;
   userId: string | null;
+  user?: {
+    displayName: string | null;
+    portalIdentity: { chineseName: string | null } | null;
+  } | null;
   description: string | null;
   occurredAt: Date;
   operatorAdminId: string;
@@ -24,8 +28,16 @@ type CashLedgerRow = {
   replacementOfId: string | null;
 };
 
+const cashLedgerMemberInclude = {
+  user: { select: { displayName: true, portalIdentity: { select: { chineseName: true } } } },
+} as const;
+
 function toView(row: CashLedgerRow): CashLedgerEntryView {
-  return row;
+  const { user, ...entry } = row;
+  return {
+    ...entry,
+    userName: user?.portalIdentity?.chineseName || user?.displayName || null,
+  };
 }
 
 type Transaction = Prisma.TransactionClient;
@@ -74,7 +86,7 @@ export class PrismaAccountingStore implements AccountingStore {
         throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以記錄現金帳。" });
       }
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.idempotencyKey}, 0))`);
-      const existing = await tx.cashLedgerEntry.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      const existing = await tx.cashLedgerEntry.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: cashLedgerMemberInclude });
       if (existing) {
         if (existing.kind !== input.kind || existing.amount !== input.amount || existing.userId !== (input.userId ?? null)) {
           throw new AppError({ statusCode: 409, code: "IDEMPOTENCY_KEY_REUSED", message: "冪等請求識別碼已用於其他現金帳操作。" });
@@ -93,6 +105,7 @@ export class PrismaAccountingStore implements AccountingStore {
           operatorAdminId: input.operatorAdminId,
           idempotencyKey: input.idempotencyKey,
         },
+        include: cashLedgerMemberInclude,
       });
       await tx.auditLog.create({
         data: {
@@ -115,7 +128,7 @@ export class PrismaAccountingStore implements AccountingStore {
   }
 
   async getByIdempotencyKey(idempotencyKey: string): Promise<CashLedgerEntryView | null> {
-    const row = await this.prisma.cashLedgerEntry.findUnique({ where: { idempotencyKey } });
+    const row = await this.prisma.cashLedgerEntry.findUnique({ where: { idempotencyKey }, include: cashLedgerMemberInclude });
     return row ? toView(row) : null;
   }
 
@@ -123,6 +136,7 @@ export class PrismaAccountingStore implements AccountingStore {
     const rows = await this.prisma.cashLedgerEntry.findMany({
       where: { status: "ACTIVE", occurredAt: { gte: input.from, lt: input.to } },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      include: cashLedgerMemberInclude,
     });
     const entries = rows.map(toView);
     const income = entries.filter((entry) => entry.direction === "INCOME").reduce((sum, entry) => sum + entry.amount, 0);
@@ -135,7 +149,7 @@ export class PrismaAccountingStore implements AccountingStore {
       const operator = await tx.user.findUnique({ where: { id: input.actorAdminId }, select: { role: true } });
       if (!operator || !isAdminRole(operator.role)) throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以作廢現金帳。" });
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "CashLedgerEntry" WHERE "id" = CAST(${input.entryId} AS uuid) FOR UPDATE`);
-      const existing = await tx.cashLedgerEntry.findUnique({ where: { id: input.entryId } });
+      const existing = await tx.cashLedgerEntry.findUnique({ where: { id: input.entryId }, include: cashLedgerMemberInclude });
       if (!existing) throw new AppError({ statusCode: 404, code: "CASH_ENTRY_NOT_FOUND", message: "找不到現金帳。" });
       if (existing.status === "VOIDED") return toView(existing);
 
@@ -151,7 +165,7 @@ export class PrismaAccountingStore implements AccountingStore {
         });
       }
       const now = new Date();
-      const updated = await tx.cashLedgerEntry.update({ where: { id: existing.id }, data: { status: "VOIDED", voidedAt: now, voidedById: input.actorAdminId, voidReason: input.reason } });
+      const updated = await tx.cashLedgerEntry.update({ where: { id: existing.id }, data: { status: "VOIDED", voidedAt: now, voidedById: input.actorAdminId, voidReason: input.reason }, include: cashLedgerMemberInclude });
       await tx.auditLog.create({
         data: {
           actorAdminId: input.actorAdminId,
@@ -176,9 +190,9 @@ export class PrismaAccountingStore implements AccountingStore {
       const operator = await tx.user.findUnique({ where: { id: input.actorAdminId }, select: { role: true } });
       if (!operator || !isAdminRole(operator.role)) throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以更正現金帳。" });
       await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "CashLedgerEntry" WHERE "id" = CAST(${input.entryId} AS uuid) FOR UPDATE`);
-      const existing = await tx.cashLedgerEntry.findUnique({ where: { id: input.entryId } });
+      const existing = await tx.cashLedgerEntry.findUnique({ where: { id: input.entryId }, include: cashLedgerMemberInclude });
       if (!existing) throw new AppError({ statusCode: 404, code: "CASH_ENTRY_NOT_FOUND", message: "找不到現金帳。" });
-      const duplicate = await tx.cashLedgerEntry.findUnique({ where: { idempotencyKey: input.replacement.idempotencyKey } });
+      const duplicate = await tx.cashLedgerEntry.findUnique({ where: { idempotencyKey: input.replacement.idempotencyKey }, include: cashLedgerMemberInclude });
       if (duplicate) {
         if (duplicate.replacementOfId !== existing.id || duplicate.kind !== input.replacement.kind || duplicate.amount !== input.replacement.amount) {
           throw new AppError({ statusCode: 409, code: "IDEMPOTENCY_KEY_REUSED", message: "更正帳務的冪等識別碼已用於其他操作。" });
@@ -223,6 +237,7 @@ export class PrismaAccountingStore implements AccountingStore {
           idempotencyKey: input.replacement.idempotencyKey,
           replacementOfId: existing.id,
         },
+        include: cashLedgerMemberInclude,
       });
       await tx.auditLog.create({
         data: {

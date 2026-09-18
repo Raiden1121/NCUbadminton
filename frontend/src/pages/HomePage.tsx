@@ -90,13 +90,13 @@ export function HomePage() {
         </article>
         <article className="metric-card">
           <span className="metric-icon green" aria-hidden="true"><WalletCards size={19} /></span>
-          <div><span className="metric-label">社團錢包</span><strong>{walletQuery.data ? walletQuery.data.balance.toLocaleString("zh-TW") : "—"}</strong><small>{walletQuery.data ? "目前 Token 餘額" : "餘額載入中"}</small></div>
+          <div><span className="metric-label">系羽錢包</span><strong>{walletQuery.data ? walletQuery.data.balance.toLocaleString("zh-TW") : "—"}</strong><small>{walletQuery.data ? "目前 Token 餘額" : "餘額載入中"}</small></div>
         </article>
       </section>
 
       <section className="panel schedule-panel">
         <div className="panel-heading"><div><span className="eyebrow">UPCOMING</span><h3>近期場次</h3></div><Link className="text-link" to="/reservations">查看全部 →</Link></div>
-        {upcomingReservations.length === 0 ? <div className="empty-state"><span className="empty-icon" aria-hidden="true"><CalendarX size={24} /></span><strong>目前沒有預約</strong><p>找到喜歡的場次，就從這裡加入吧。</p><Link className="button button-secondary" to="/reservations">瀏覽可預約場次</Link></div> : <div className="home-reservation-list">{upcomingReservations.slice(0, 3).map((reservation) => <div className="home-reservation-item" key={reservation.id}><div><strong>{formatReservationTime(reservation)}</strong><span>{reservation.status === "WAITLISTED" ? `候補第 ${reservation.waitlistPosition ?? "—"} 位` : "已確認"} · NT$ {reservation.fee}</span></div><Link className="text-link" to="/reservations">管理 →</Link></div>)}</div>}
+        {upcomingReservations.length === 0 ? <div className="empty-state"><span className="empty-icon" aria-hidden="true"><CalendarX size={24} /></span><strong>目前沒有預約</strong><p>找到喜歡的場次，就從這裡加入吧。</p><Link className="button button-secondary" to="/reservations">瀏覽可預約場次</Link></div> : <div className="home-reservation-list">{upcomingReservations.slice(0, 3).map((reservation) => <div className="home-reservation-item" key={reservation.id}><div><strong>{formatReservationTime(reservation)}</strong><span>{reservation.status === "WAITLISTED" ? `候補第 ${reservation.waitlistPosition ?? "—"} 位` : reservation.status === "CHECKED_IN" ? "已完成" : "已確認"} · NT$ {reservation.fee}</span></div><Link className="text-link" to="/reservations">管理 →</Link></div>)}</div>}
       </section>
 
       <section className="panel competition-preview-panel">

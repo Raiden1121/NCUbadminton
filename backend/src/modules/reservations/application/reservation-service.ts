@@ -4,6 +4,17 @@ import type { CourtSessionPricing } from "../domain/pricing.js";
 export type CourtSessionStatus = "OPEN" | "CANCELLED";
 export type ReservationStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED" | "CHECKED_IN" | "NO_SHOW" | "SESSION_CANCELLED";
 export type ReservationPaymentPreference = "TOKEN" | "CASH";
+export type SessionParticipantKind = "MEMBER" | "ADMIN";
+export type SessionParticipantStatus = "CONFIRMED" | "WAITLISTED" | "PARTICIPATING";
+
+export interface SessionParticipantView {
+  id: string;
+  name: string;
+  kind: SessionParticipantKind;
+  status: SessionParticipantStatus;
+  rank: number | null;
+  waitlistPosition: number | null;
+}
 
 export interface CourtSessionView {
   id: string;
@@ -39,7 +50,9 @@ export interface CourtSessionInput {
 
 export interface ReservationApplication {
   listSessions(input?: { from?: Date; to?: Date }): Promise<CourtSessionView[]>;
-  listMyReservations(userId: string): Promise<ReservationView[]>;
+  listSessionParticipants?(courtSessionId: string): Promise<SessionParticipantView[]>;
+  listMyReservations(userId: string, now?: Date): Promise<ReservationView[]>;
+  hideMyReservation?(userId: string, reservationId: string): Promise<void>;
   createSession(input: CourtSessionInput): Promise<CourtSessionView>;
   createSessions(input: CourtSessionInput): Promise<CourtSessionView[]>;
   reserve(input: { userId: string; courtSessionId: string; paymentPreference: ReservationPaymentPreference }): Promise<ReservationView>;
@@ -58,7 +71,9 @@ export interface ReservationStore extends ReservationApplication {}
 export function createReservationApplication(input: { store: ReservationStore }): ReservationApplication {
   return {
     listSessions: (range) => input.store.listSessions(range),
-    listMyReservations: (userId) => input.store.listMyReservations(userId),
+    ...(input.store.listSessionParticipants ? { listSessionParticipants: (courtSessionId: string) => input.store.listSessionParticipants!(courtSessionId) } : {}),
+    listMyReservations: (userId, now) => input.store.listMyReservations(userId, now),
+    ...(input.store.hideMyReservation ? { hideMyReservation: (userId: string, reservationId: string) => input.store.hideMyReservation!(userId, reservationId) } : {}),
     createSession: (value) => input.store.createSession(value),
     createSessions: (value) => input.store.createSessions(value),
     reserve: (value) => input.store.reserve(value),

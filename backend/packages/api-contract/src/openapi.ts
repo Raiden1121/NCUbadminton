@@ -186,11 +186,27 @@ export const openApiDocument = {
         responses: { "200": { $ref: "#/components/responses/CourtSessions" }, "401": apiErrorResponse },
       },
     },
+    "/api/v1/court-sessions/{id}/participants": {
+      get: {
+        tags: ["reservations"],
+        security: sessionSecurity,
+        parameters: [{ $ref: "#/components/parameters/Id" }],
+        responses: { "200": { $ref: "#/components/responses/CourtSessionParticipants" }, "401": apiErrorResponse, "404": apiErrorResponse },
+      },
+    },
     "/api/v1/me/reservations": {
       get: {
         tags: ["reservations"],
         security: sessionSecurity,
         responses: { "200": { $ref: "#/components/responses/Reservations" }, "401": apiErrorResponse },
+      },
+    },
+    "/api/v1/me/reservations/{reservationId}": {
+      delete: {
+        tags: ["reservations"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { $ref: "#/components/parameters/ReservationId" }],
+        responses: { "204": { description: "Reservation history hidden for the current member" }, "401": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
       },
     },
     "/api/v1/court-sessions/{id}/reservations": {
@@ -430,6 +446,15 @@ export const openApiDocument = {
         responses: { "200": { description: "Selected dashboard details", content: { "application/json": { schema: { $ref: "#/components/schemas/AdminDashboardDetails" } } } }, "400": apiErrorResponse, "403": apiErrorResponse },
       },
     },
+    "/api/v1/admin/penalties/{penaltyId}/reset": {
+      post: {
+        tags: ["admin"],
+        security: sessionSecurity,
+        parameters: [csrfHeader, { name: "penaltyId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PenaltyReset" } } } },
+        responses: { "204": { description: "Penalty reset" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse, "409": apiErrorResponse },
+      },
+    },
     "/api/v1/admin/court-sessions/{id}/details": {
       get: {
         tags: ["admin"],
@@ -511,6 +536,7 @@ export const openApiDocument = {
       PremiumCode: { description: "Raw Premium code", content: { "application/json": { schema: { $ref: "#/components/schemas/PremiumCode" } } } },
       CourtSession: { description: "Court session", content: { "application/json": { schema: { $ref: "#/components/schemas/CourtSession" } } } },
       CourtSessions: { description: "Open court sessions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CourtSession" } } } } },
+      CourtSessionParticipants: { description: "Names and ranking status for an upcoming open session", content: { "application/json": { schema: { $ref: "#/components/schemas/CourtSessionParticipants" } } } },
       CourtSessionBatch: { description: "Created one-hour court sessions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CourtSession" } } } } },
       Reservation: { description: "Reservation", content: { "application/json": { schema: { $ref: "#/components/schemas/Reservation" } } } },
       CreatedReservation: { description: "Reservation with one-time opaque QR token", content: { "application/json": { schema: { $ref: "#/components/schemas/CreatedReservation" } } } },
@@ -578,6 +604,17 @@ export const openApiDocument = {
           role: { type: "string", enum: ["MEMBER", "ADMIN", "SUPER_ADMIN"] },
           membership: { $ref: "#/components/schemas/Membership" },
           portal: { $ref: "#/components/schemas/PortalProfile" },
+          violationSummary: { $ref: "#/components/schemas/ViolationSummary" },
+        },
+      },
+      ViolationSummary: {
+        type: "object",
+        required: ["recentCount", "noShowCount", "lateCancelCount", "activePenaltyEndsAt"],
+        properties: {
+          recentCount: { type: "integer", minimum: 0 },
+          noShowCount: { type: "integer", minimum: 0 },
+          lateCancelCount: { type: "integer", minimum: 0 },
+          activePenaltyEndsAt: { type: "string", format: "date-time", nullable: true },
         },
       },
       PremiumCodeRedeem: { type: "object", required: ["code"], properties: { code: { type: "string", minLength: 1, maxLength: 128 } } },
@@ -643,13 +680,14 @@ export const openApiDocument = {
       },
       CashLedgerEntry: {
         type: "object",
-        required: ["id", "kind", "direction", "amount", "userId", "description", "occurredAt", "operatorAdminId", "status", "voidedAt", "voidedById", "voidReason", "replacementOfId"],
+        required: ["id", "kind", "direction", "amount", "userId", "userName", "description", "occurredAt", "operatorAdminId", "status", "voidedAt", "voidedById", "voidReason", "replacementOfId"],
         properties: {
           id: { type: "string", format: "uuid" },
           kind: { type: "string", enum: ["TOKEN_TOPUP", "TOKEN_REFUND", "BALL_PURCHASE", "COURT_RENTAL", "OTHER_INCOME", "OTHER_EXPENSE"] },
           direction: { type: "string", enum: ["INCOME", "EXPENSE"] },
           amount: { type: "integer", minimum: 1 },
           userId: { type: "string", format: "uuid", nullable: true },
+          userName: { type: "string", nullable: true },
           description: { type: "string", nullable: true },
           occurredAt: { type: "string", format: "date-time" },
           operatorAdminId: { type: "string", format: "uuid" },
@@ -686,6 +724,11 @@ export const openApiDocument = {
         required: ["reason"],
         properties: { reason: { type: "string", minLength: 1, maxLength: 500 } },
       },
+      PenaltyReset: {
+        type: "object",
+        required: ["reason"],
+        properties: { reason: { type: "string", minLength: 1, maxLength: 500 } },
+      },
       CashCorrection: {
         type: "object",
         required: ["kind", "amount", "reason"],
@@ -717,6 +760,26 @@ export const openApiDocument = {
           },
           status: { type: "string", enum: ["OPEN", "CANCELLED"] },
           adminParticipation: { type: "boolean", description: "Whether the current admin has joined this session" },
+        },
+      },
+      SessionParticipant: {
+        type: "object",
+        required: ["id", "name", "kind", "status", "rank", "waitlistPosition"],
+        properties: {
+          id: { type: "string", description: "Opaque participant identifier used only for list rendering" },
+          name: { type: "string" },
+          kind: { type: "string", enum: ["MEMBER", "ADMIN"] },
+          status: { type: "string", enum: ["CONFIRMED", "WAITLISTED", "PARTICIPATING"] },
+          rank: { type: "integer", minimum: 1, nullable: true },
+          waitlistPosition: { type: "integer", minimum: 1, nullable: true },
+        },
+      },
+      CourtSessionParticipants: {
+        type: "object",
+        required: ["sessionId", "participants"],
+        properties: {
+          sessionId: { type: "string", format: "uuid" },
+          participants: { type: "array", items: { $ref: "#/components/schemas/SessionParticipant" } },
         },
       },
       Reservation: {

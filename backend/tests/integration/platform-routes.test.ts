@@ -52,6 +52,7 @@ const cashEntry: CashLedgerEntryView = {
   direction: "EXPENSE",
   amount: 300,
   userId: null,
+  userName: null,
   description: "買球",
   occurredAt: new Date("2026-09-16T00:00:00.000Z"),
   operatorAdminId: "user-1",
@@ -346,6 +347,27 @@ describe("wallet and notification API", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ id: "entry-1", status: "VOIDED", voidReason: "輸入錯誤" });
+  });
+
+  it("allows an admin to reset an active penalty with an audit reason", async () => {
+    let received: { penaltyId: string; actorAdminId: string; reason: string } | undefined;
+    const admin = {
+      ...adminApp(),
+      resetPenalty: async (input: { penaltyId: string; actorAdminId: string; reason: string }) => {
+        received = input;
+      },
+    };
+    app = await buildApp({ config, auth: auth("ADMIN"), admin });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/penalties/penalty-1/reset",
+      headers: csrfHeaders,
+      payload: { reason: "會員已完成補課" },
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(received).toEqual({ penaltyId: "penalty-1", actorAdminId: "user-1", reason: "會員已完成補課" });
   });
 
   it("returns the admin dashboard only to an admin session", async () => {

@@ -14,6 +14,20 @@ export const courtSessionSchema = z.object({
   adminParticipation: z.boolean().optional(),
 });
 
+export const sessionParticipantSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["MEMBER", "ADMIN"]),
+  status: z.enum(["CONFIRMED", "WAITLISTED", "PARTICIPATING"]),
+  rank: z.number().int().positive().nullable(),
+  waitlistPosition: z.number().int().positive().nullable(),
+});
+
+export const courtSessionParticipantsSchema = z.object({
+  sessionId: z.string(),
+  participants: z.array(sessionParticipantSchema),
+});
+
 export const reservationSchema = z.object({
   id: z.string(),
   bookingGroupId: z.string(),
@@ -117,6 +131,7 @@ export const cashLedgerEntrySchema = z.object({
   direction: z.enum(["INCOME", "EXPENSE"]),
   amount: z.number().int().positive(),
   userId: z.string().nullable(),
+  userName: z.string().nullable(),
   description: z.string().nullable(),
   occurredAt: z.string().datetime({ offset: true }),
   operatorAdminId: z.string(),
@@ -283,6 +298,8 @@ export const notificationPublishResultSchema = z.object({
 });
 
 export type CourtSession = z.infer<typeof courtSessionSchema>;
+export type SessionParticipant = z.infer<typeof sessionParticipantSchema>;
+export type CourtSessionParticipants = z.infer<typeof courtSessionParticipantsSchema>;
 export type Reservation = z.infer<typeof reservationSchema>;
 export type WalletResponse = z.infer<typeof walletResponseSchema>;
 export type Notification = z.infer<typeof notificationSchema>;

@@ -32,7 +32,7 @@ Firebase Hosting serves the SPA and rewrites `/api/**` to Cloud Run so productio
 | Membership | NORMAL/PREMIUM, Portal account boundary, code redemption | reservation ordering |
 | Reservations | sessions, groups, reservations, capacity | payment settlement |
 | Ranking | pure candidate ordering and frozen order | HTTP and SQL |
-| Violations | late cancel, no-show, rolling count, penalty | UI warning copy |
+| Violations | late cancel, no-show, fixed two-month count, penalty | UI warning copy |
 | Wallet / Check-in | ledger, QR, payment decision and atomic check-in | Portal identity |
 | Notifications | in-app recipient projection, outbox, email delivery | business event decision |
 | Competition | published announcements and external registration URL | registration provider |
@@ -126,7 +126,7 @@ Admin > Premium normal > Premium penalty > Normal normal > Normal penalty
 
 Ties sort by `reservedAt`, then stable reservation id. At `startsAt - 1 hour` (or explicit admin lock), the current order is written to `lockedRank`. After that point, capacity changes and cancellations preserve the existing order; a new reservation is appended to the frozen tail. Controllers never accept a rank override.
 
-Late-cancel violations use a 60-day rolling threshold of 4; no-show violations use a threshold of 2. Either threshold creates a 14-day penalty, and the unique reservation violation key makes scheduler retries safe.
+Late-cancel violations use a fixed two-month cycle threshold of 4; no-show violations use a threshold of 2. Either threshold creates a penalty through the end of the current cycle, and the unique reservation violation key makes scheduler retries safe.
 
 ```text
 reserve(sessionId, userId):

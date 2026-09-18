@@ -122,6 +122,7 @@ a { color: inherit; text-decoration: none; }
 .profile-hero p { color: #64748b; font-family: "JetBrains Mono", monospace; font-size: 11px; margin: 0; }
 .role-badge { background: #eaf0ff; border-radius: 4px; color: #2463b5; font-family: "JetBrains Mono", monospace; font-size: 9px; font-weight: 700; margin-left: auto; padding: 6px 8px; }
 .role-admin { background: #ede9fe; color: #6d28d9; }
+.role-premium { background: #fff7d6; color: #a16207; }
 .profile-section { border-top: 1px solid #eef2f7; padding: 24px 28px; }
 .profile-actions { align-items: center; display: flex; gap: 20px; justify-content: space-between; }
 .profile-actions p { color: #64748b; font-size: 11px; line-height: 1.6; margin: -10px 0 0; }
@@ -132,9 +133,20 @@ a { color: inherit; text-decoration: none; }
 .profile-field { display: grid; gap: 5px; }
 .profile-field span { color: #94a3b8; font-size: 11px; }
 .profile-field strong { color: #334155; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.violation-summary-grid { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.violation-metric { display: grid; gap: 9px; }
+.violation-metric-heading { align-items: center; display: flex; gap: 10px; justify-content: space-between; }
+.violation-metric-heading span { color: #94a3b8; font-size: 11px; }
+.violation-metric-heading strong { color: #334155; font-size: 13px; font-weight: 600; }
+.violation-dots { display: flex; flex-wrap: wrap; gap: 7px; }
+.violation-dot { background: #f1f5f9; border: 2px solid #cbd5e1; border-radius: 50%; height: 16px; width: 16px; }
+.violation-dot.is-filled { background: #dc6b3f; border-color: #dc6b3f; }
+.violation-penalty-field { align-content: start; display: grid; gap: 10px; }
 .membership-detail { align-items: center; display: flex; gap: 11px; }
 .membership-dot { background: #15803d; border-radius: 50%; box-shadow: 0 0 0 5px #e9f7ed; height: 10px; margin: 0 5px; width: 10px; }
+.membership-dot-premium { background: #d4a72c; box-shadow: 0 0 0 5px #fff7d6; }
 .membership-detail strong { color: #334155; font-size: 13px; }
+.membership-detail-premium strong { color: #a16207; }
 .membership-detail p { color: #64748b; font-size: 11px; margin: 4px 0 0; }
 .membership-code-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; margin-top: 20px; padding: 16px; }
 .form-field-label { color: #475569; display: block; font-size: 11px; font-weight: 700; }
@@ -319,7 +331,7 @@ a { color: inherit; text-decoration: none; }
 .inline-success { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #166534; font-size: 12px; padding: 11px 13px; }
 .button-danger { background: #b91c1c; color: #fff; }
 .button-danger:hover { background: #991b1b; }
-.modal-backdrop { align-items: center; background: rgba(15,23,42,.45); display: flex; inset: 0; justify-content: center; padding: 20px; position: fixed; z-index: 30; }
+.modal-backdrop { align-items: center; background: rgba(15,23,42,.45); display: flex; inset: 0; justify-content: center; overscroll-behavior: contain; padding: 20px; position: fixed; z-index: 30; }
 .confirm-dialog { background: #fff; border-radius: 12px; box-shadow: 0 24px 70px rgba(15,23,42,.22); max-width: 390px; padding: 28px; text-align: center; width: 100%; }
 .dialog-icon { align-items: center; background: #fee2e2; border-radius: 50%; color: #b91c1c; display: inline-flex; font-size: 24px; height: 52px; justify-content: center; width: 52px; }
 .confirm-dialog h3 { color: #00193c; font-size: 20px; margin: 17px 0 7px; }
@@ -327,10 +339,19 @@ a { color: inherit; text-decoration: none; }
 .dialog-actions { display: flex; gap: 10px; justify-content: center; margin-top: 24px; }
 .dialog-actions .button { min-width: 108px; }
 .reservation-dialog { background: #fff; border-radius: 16px; box-shadow: 0 24px 70px rgba(15,23,42,.22); max-width: 440px; padding: 24px; width: 100%; }
+.reservation-dialog.participant-dialog { display: flex; flex-direction: column; max-height: min(92vh, 720px); min-height: 76vh; overflow: hidden; }
 .reservation-dialog-heading { align-items: flex-start; display: flex; justify-content: space-between; }
 .dialog-icon-blue { background: #eaf0ff; color: #2463b5; }
 .reservation-dialog h3 { color: #00193c; font-size: 25px; margin: 17px 0 8px; }
 .reservation-dialog-copy { color: #64748b; font-size: 13px; line-height: 1.75; margin: 0; }
+.participant-loading { min-height: 130px; padding: 50px 0; }
+.participant-groups { display: grid; gap: 16px; margin-top: 20px; max-height: min(52vh, 420px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 5px 4px 0; }
+.participant-group { border-top: 1px solid #eef2f7; padding-top: 13px; }
+.participant-group h4 { color: #64748b; font-size: 11px; letter-spacing: .04em; margin: 0 0 8px; }
+.participant-row { align-items: center; border-top: 1px solid #f1f5f9; display: flex; gap: 12px; justify-content: space-between; min-height: 42px; padding: 8px 0; }
+.participant-row strong { color: #334155; font-size: 13px; }
+.participant-row span { color: #94a3b8; flex: 0 0 auto; font-size: 11px; text-align: right; }
+.participant-list-button:hover { background: #eaf0ff; color: #2463b5; }
 .payment-choice-list { display: grid; gap: 10px; margin-top: 22px; }
 .payment-choice { align-items: center; background: #f8fafc; border: 1px solid #dbe4ef; border-radius: 10px; color: #334155; cursor: pointer; display: flex; gap: 12px; padding: 14px; text-align: left; transition: border-color .16s ease, background .16s ease, transform .16s ease; width: 100%; }
 .payment-choice:hover { background: #f1f6ff; border-color: #8fb4ef; transform: translateY(-1px); }
@@ -384,6 +405,9 @@ a { color: inherit; text-decoration: none; }
 .code-delete-button { color: #be123c; }
 .code-delete-button:disabled { color: #94a3b8; }
 .dialog-form { display: grid; gap: 17px; }
+.cash-void-summary { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; display: grid; gap: 5px; padding: 13px 14px; }
+.cash-void-summary strong { color: #00193c; font-size: 13px; }
+.cash-void-summary span { color: #64748b; font-size: 11px; line-height: 1.5; }
 .mobile-nav { background: rgba(255,255,255,.96); border-top: 1px solid #e2e8f0; bottom: 0; display: flex; justify-content: space-around; left: 0; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); position: fixed; right: 0; z-index: 10; }
 .mobile-nav-item { align-items: center; background: none; border: 0; color: #94a3b8; display: flex; flex: 1; flex-direction: column; font-size: 10px; gap: 3px; padding: 4px; }
 .mobile-nav-item-active { color: #00193c; font-weight: 700; }
@@ -485,6 +509,7 @@ a { color: inherit; text-decoration: none; }
   .reservation-actions .button { width: 100%; }
   .session-grid { max-height: min(62vh, 520px); }
   .reservation-dialog { border-radius: 16px 16px 0 0; max-height: 92vh; overflow-y: auto; padding: 22px 18px calc(22px + env(safe-area-inset-bottom)); }
+  .reservation-dialog.participant-dialog { min-height: 76vh; overflow: hidden; }
   .profile-actions { align-items: stretch; flex-direction: column; gap: 10px; }
   .profile-hero { align-items: flex-start; padding: 20px; }
   .profile-hero .role-badge { font-size: 8px; padding: 5px 6px; }

@@ -8,12 +8,14 @@ import {
   adminUsersSchema,
   competitionSchema,
   courtSessionSchema,
+  courtSessionParticipantsSchema,
   meResponseSchema,
   notificationSchema,
   reservationSchema,
   walletResponseSchema,
   type Competition,
   type CourtSession,
+  type CourtSessionParticipants,
   type MeResponse,
   type Notification,
   type Reservation,
@@ -172,8 +174,24 @@ export async function getCourtSessions(
   return getJson(url, z.array(courtSessionSchema));
 }
 
+export async function getSessionParticipants(
+  sessionId: string,
+  baseUrl = configuredBaseUrl(),
+): Promise<CourtSessionParticipants> {
+  return getJson(
+    `${normalizeBaseUrl(baseUrl)}/api/v1/court-sessions/${encodeURIComponent(sessionId)}/participants`,
+    courtSessionParticipantsSchema,
+  );
+}
+
 export async function getMyReservations(baseUrl = configuredBaseUrl()): Promise<Reservation[]> {
   return getJson(`${normalizeBaseUrl(baseUrl)}/api/v1/me/reservations`, z.array(reservationSchema));
+}
+
+export async function hideReservationRecord(reservationId: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/me/reservations/${encodeURIComponent(reservationId)}`, {
+    method: "DELETE",
+  });
 }
 
 export type ReservationPaymentPreference = "TOKEN" | "CASH";
@@ -462,6 +480,14 @@ export async function recordAdminCashEntry(input: AdminCashEntryInput, idempoten
 
 export async function voidAdminCashEntry(entryId: string, reason: string, baseUrl = configuredBaseUrl()): Promise<CashLedgerEntry> {
   return sendJson(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/accounting/entries/${encodeURIComponent(entryId)}/void`, cashLedgerEntrySchema, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function resetAdminPenalty(penaltyId: string, reason: string, baseUrl = configuredBaseUrl()): Promise<void> {
+  return sendNoContent(`${normalizeBaseUrl(baseUrl)}/api/v1/admin/penalties/${encodeURIComponent(penaltyId)}/reset`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),

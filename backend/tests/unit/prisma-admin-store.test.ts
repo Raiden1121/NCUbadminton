@@ -135,4 +135,33 @@ describe("Prisma admin store", () => {
 
     await expect(new PrismaAdminStore(prisma).listUsers({ search: "expired" })).resolves.toEqual([expect.objectContaining({ id: "user-2", membershipTier: "PREMIUM" })]);
   });
+
+  it("ends an active penalty and records the reset reason without deleting the penalty", async () => {
+    const penalty = {
+      id: "penalty-1",
+      userId: "user-1",
+      triggerType: "LATE_CANCEL" as const,
+      startAt: new Date("2026-09-01T00:00:00.000Z"),
+      endAt: new Date("2026-10-31T23:59:59.999Z"),
+      createdAt: new Date("2026-09-18T01:00:00.000Z"),
+    };
+    const update = vi.fn(async ({ data }: { data: { endAt: Date } }) => ({ ...penalty, ...data }));
+    const auditCreate = vi.fn(async () => undefined);
+    const transaction = {
+      user: { findUnique: vi.fn(async () => ({ role: "ADMIN" as const })) },
+      penalty: { findUnique: vi.fn(async () => penalty), update },
+      auditLog: { create: auditCreate },
+      $executeRaw: vi.fn(async () => undefined),
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    } as unknown as PrismaClient;
+
+    await new PrismaAdminStore(prisma).resetPenalty({ penaltyId: "penalty-1", actorAdminId: "admin-1", reason: "已完成補課" });
+
+    expect(update).toHaveBeenCalledWith({ where: { id: "penalty-1" }, data: { endAt: expect.any(Date) } });
+    expect(auditCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: "PENALTY_RESET", entityId: "penalty-1", after: expect.objectContaining({ reason: "已完成補課" }) }),
+    }));
+  });
 });

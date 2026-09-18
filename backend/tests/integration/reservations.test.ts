@@ -86,12 +86,18 @@ function createReservations(): ReservationApplication {
   return {
     listSessions: async () => [session],
     listMyReservations: async () => [reservation],
+    hideMyReservation: async () => undefined,
     createSession: async () => session,
     createSessions: async () => [session],
     reserve: async () => reservation,
     cancel: async () => ({ ...reservation, status: "CANCELLED", cancelledAt: new Date("2026-09-15T00:00:00.000Z") }),
     joinAdminParticipation: async () => undefined,
     cancelAdminParticipation: async () => undefined,
+    listSessionParticipants: async () => [
+      { id: "member-1", name: "林羽球", kind: "MEMBER" as const, status: "CONFIRMED" as const, rank: 1, waitlistPosition: null },
+      { id: "member-2", name: "王候補", kind: "MEMBER" as const, status: "WAITLISTED" as const, rank: null, waitlistPosition: 1 },
+      { id: "admin-1", name: "管理員甲", kind: "ADMIN" as const, status: "PARTICIPATING" as const, rank: null, waitlistPosition: null },
+    ],
     lockSession: async () => undefined,
     changeCapacity: async () => session,
     cancelSession: async () => undefined,
@@ -119,6 +125,25 @@ describe("reservation API", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()[0]).toMatchObject({ id: session.id, capacity: 8, pricing: { normalHourlyFee: 60, premiumHourlyFee: 30 } });
+  });
+
+  it("lists names and ranking status for session participants without exposing contact fields", async () => {
+    app = await buildApp({ config, auth: createAuth(), reservations: createReservations() });
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/court-sessions/${session.id}/participants`,
+      headers: { cookie: "ncu_mis_session=session" },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      sessionId: session.id,
+      participants: [
+        { id: "member-1", name: "林羽球", kind: "MEMBER", status: "CONFIRMED", rank: 1, waitlistPosition: null },
+        { id: "member-2", name: "王候補", kind: "MEMBER", status: "WAITLISTED", rank: null, waitlistPosition: 1 },
+        { id: "admin-1", name: "管理員甲", kind: "ADMIN", status: "PARTICIPATING", rank: null, waitlistPosition: null },
+      ],
+    });
   });
 
   it("creates consecutive one-hour sessions from a multi-hour range without client fee or capacity fields", async () => {
@@ -262,6 +287,28 @@ describe("reservation API", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject([{ id: reservation.id, qrToken: "qr-once", paymentPreference: "TOKEN" }]);
+  });
+
+  it("lets a member hide a reservation history record without exposing another member's record", async () => {
+    let received: unknown;
+    app = await buildApp({
+      config,
+      auth: createAuth(),
+      reservations: { ...createReservations(), hideMyReservation: async (userId, reservationId) => { received = { userId, reservationId }; } },
+    });
+
+    const response = await app.inject({
+      method: "DELETE",
+      url: "/api/v1/me/reservations/reservation-1",
+      headers: {
+        cookie: "ncu_mis_session=session; ncu_mis_csrf=csrf",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf",
+      },
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(received).toEqual({ userId: "user-1", reservationId: "reservation-1" });
   });
 
   it("does not let an admin create a member reservation", async () => {

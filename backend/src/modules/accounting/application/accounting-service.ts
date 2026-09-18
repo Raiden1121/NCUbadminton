@@ -12,6 +12,7 @@ export interface CashLedgerEntryView {
   direction: CashLedgerDirection;
   amount: number;
   userId: string | null;
+  userName: string | null;
   description: string | null;
   occurredAt: Date;
   operatorAdminId: string;

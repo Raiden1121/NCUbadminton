@@ -32,6 +32,7 @@ import type {
 import type { StorageApplication, SignedUpload } from "./modules/storage/application/storage-service.js";
 import { isAdminRole, isSuperAdminRole } from "./modules/auth/domain/roles.js";
 import type { AccountingApplication, CashLedgerEntryView } from "./modules/accounting/application/accounting-service.js";
+import type { SessionParticipantView } from "./modules/reservations/application/reservation-service.js";
 
 const callbackQuerySchema = z.object({
   code: z.string().min(1).optional(),
@@ -228,6 +229,8 @@ const userIdParamSchema = z.object({ userId: z.string().min(1).max(100) });
 const walletUserIdParamSchema = z.object({ userId: z.string().uuid() });
 const adminUserQuerySchema = z.object({ search: z.string().trim().max(100).optional() });
 const adminDashboardDetailsQuerySchema = z.object({ section: z.enum(["USERS", "SESSIONS", "RESERVATIONS", "PENALTIES"]) });
+const penaltyIdParamSchema = z.object({ penaltyId: z.string().min(1).max(100) });
+const penaltyResetSchema = z.object({ reason: z.string().trim().min(1).max(500) });
 const adminAuditLogQuerySchema = z.object({
   entityType: z.string().trim().max(100).optional(),
   entityId: z.string().trim().max(100).optional(),
@@ -279,6 +282,17 @@ function serializeReservation(reservation: ReservationView) {
     startsAt: reservation.startsAt.toISOString(),
     endsAt: reservation.endsAt.toISOString(),
     ...(reservation.cancelledAt ? { cancelledAt: reservation.cancelledAt.toISOString() } : {}),
+  };
+}
+
+function serializeSessionParticipant(participant: SessionParticipantView) {
+  return {
+    id: participant.id,
+    name: participant.name,
+    kind: participant.kind,
+    status: participant.status,
+    rank: participant.rank,
+    waitlistPosition: participant.waitlistPosition,
   };
 }
 
@@ -627,10 +641,34 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
       return sessions.map(serializeSession);
     });
 
+    app.get("/api/v1/court-sessions/:id/participants", async (request) => {
+      const user = await requireUser(request, config, auth);
+      void user;
+      if (!reservations.listSessionParticipants) {
+        throw new AppError({ statusCode: 501, code: "SESSION_PARTICIPANTS_UNAVAILABLE", message: "場次名單功能尚未啟用。" });
+      }
+      const params = idParamSchema.parse(request.params);
+      return {
+        sessionId: params.id,
+        participants: (await reservations.listSessionParticipants(params.id)).map(serializeSessionParticipant),
+      };
+    });
+
     app.get("/api/v1/me/reservations", async (request) => {
       const user = await requireUser(request, config, auth);
       const result = await reservations.listMyReservations(user.id);
       return result.map(serializeReservation);
+    });
+
+    app.delete("/api/v1/me/reservations/:reservationId", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const user = await requireUser(request, config, auth);
+      if (!reservations.hideMyReservation) {
+        throw new AppError({ statusCode: 501, code: "RESERVATION_HISTORY_UNAVAILABLE", message: "預約紀錄功能尚未啟用。" });
+      }
+      const params = reservationIdParamSchema.parse(request.params);
+      await reservations.hideMyReservation(user.id, params.reservationId);
+      return reply.status(204).send();
     });
 
     app.post("/api/v1/court-sessions/:id/reservations", async (request, reply) => {
@@ -1048,6 +1086,19 @@ export async function buildApp({ config, auth, membership, reservations, checkIn
         throw new AppError({ statusCode: 501, code: "ADMIN_DETAILS_UNAVAILABLE", message: "管理明細功能尚未啟用。" });
       }
       return serializeAdminDashboardDetails(await admin.getDashboardDetails({ section: query.section }));
+    });
+
+    app.post("/api/v1/admin/penalties/:penaltyId/reset", async (request, reply) => {
+      await requireCsrf(request, config, auth);
+      const actor = await requireUser(request, config, auth);
+      requireAdmin(actor);
+      const params = penaltyIdParamSchema.parse(request.params);
+      const body = penaltyResetSchema.parse(request.body);
+      if (!admin.resetPenalty) {
+        throw new AppError({ statusCode: 501, code: "PENALTY_RESET_UNAVAILABLE", message: "Penalty 重置功能尚未啟用。" });
+      }
+      await admin.resetPenalty({ penaltyId: params.penaltyId, actorAdminId: actor.id, reason: body.reason });
+      return reply.status(204).send();
     });
 
     app.get("/api/v1/admin/court-sessions/:id/details", async (request) => {

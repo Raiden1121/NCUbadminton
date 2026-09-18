@@ -424,7 +424,7 @@ export function AdminOperationsPage() {
   return (
     <div className="page-stack">
       <section className="page-heading">
-        <div><span className="eyebrow">ADMIN OPERATIONS</span><h2>管理操作</h2><p>新增場次、公告、入會碼、Token 現金加值與社團記帳。</p></div>
+        <div><span className="eyebrow">ADMIN OPERATIONS</span><h2>管理操作</h2><p>新增場次、公告、入會碼、Token 現金加值與系羽記帳。</p></div>
       </section>
 
       <AdminOperationMenu activeOperation={activeOperation} onChange={changeOperation} />
@@ -499,7 +499,7 @@ export function AdminOperationsPage() {
         </article>}
 
         {activeOperation === "notification" && <article className="panel operation-card">
-          <div className="operation-heading"><div><span className="eyebrow">CLUB NOTIFICATION</span><h3>發布社團通知</h3></div><span className="operation-icon operation-icon-purple"><Bell aria-hidden="true" size={20} /></span></div>
+          <div className="operation-heading"><div><span className="eyebrow">CLUB NOTIFICATION</span><h3>發布系羽通知</h3></div><span className="operation-icon operation-icon-purple"><Bell aria-hidden="true" size={20} /></span></div>
           <form onSubmit={handleNotificationSubmit}><div className="form-grid">
             <label className="form-field"><span>通知對象</span><select value={notification.audience} onChange={(event) => setNotification((current) => ({ ...current, audience: event.target.value as AdminNotificationInput["audience"] }))}><option value="ALL_USERS">所有會員</option><option value="PREMIUM_MEMBERS">Premium 會員</option><option value="NORMAL_MEMBERS">一般會員</option><option value="INDIVIDUAL">指定會員（可多選）</option></select></label>
             <label className="form-field form-field-wide"><span>通知標題</span><input value={notification.title} onChange={(event) => setNotification((current) => ({ ...current, title: event.target.value }))} required maxLength={200} /></label>

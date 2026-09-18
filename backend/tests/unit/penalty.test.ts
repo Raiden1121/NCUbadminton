@@ -1,36 +1,47 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPenaltyPeriod,
-  countRecentViolations,
+  countViolationsInCurrentCycle,
   isLateCancellation,
   isNoShowEligible,
   penaltyThresholdFor,
-  rollingViolationWindowStart,
+  violationCyclePeriod,
   shouldStartPenalty,
 } from "../../src/modules/violations/domain/penalty.js";
 
 const now = new Date("2026-09-15T00:00:00.000Z");
 
 describe("violation and penalty rules", () => {
-  it("counts only violations in the 60-day rolling window", () => {
-    expect(rollingViolationWindowStart(now)).toEqual(new Date("2026-07-17T00:00:00.000Z"));
-    expect(countRecentViolations([
-      new Date("2026-07-17T00:00:00.000Z"),
-      new Date("2026-07-16T23:59:59.000Z"),
-      new Date("2026-09-01T00:00:00.000Z"),
+  it("uses the fixed current two-month business cycle", () => {
+    expect(violationCyclePeriod(now)).toEqual({
+      startAt: new Date("2026-08-31T16:00:00.000Z"),
+      endAt: new Date("2026-10-31T16:00:00.000Z"),
+    });
+    expect(countViolationsInCurrentCycle([
+      new Date("2026-08-31T15:59:59.000Z"),
+      new Date("2026-08-31T16:00:00.000Z"),
+      new Date("2026-10-31T15:59:59.999Z"),
+      new Date("2026-10-31T16:00:00.000Z"),
     ], now)).toBe(2);
   });
 
-  it("starts a 14-day penalty at the threshold", () => {
-    expect(shouldStartPenalty(2, 3)).toBe(false);
-    expect(shouldStartPenalty(3, 3)).toBe(true);
-    expect(buildPenaltyPeriod({ now, durationDays: 14 })).toEqual({
-      startAt: now,
-      endAt: new Date("2026-09-29T00:00:00.000Z"),
+  it("keeps October in the September-October fixed cycle", () => {
+    expect(violationCyclePeriod(new Date("2026-10-15T00:00:00.000Z"))).toEqual({
+      startAt: new Date("2026-08-31T16:00:00.000Z"),
+      endAt: new Date("2026-10-31T16:00:00.000Z"),
     });
   });
 
-  it("uses separate rolling thresholds for no-show and late-cancel violations", () => {
+  it("starts a penalty through the end of the current two-month cycle", () => {
+    expect(shouldStartPenalty(2, 3)).toBe(false);
+    expect(shouldStartPenalty(3, 3)).toBe(true);
+    expect(buildPenaltyPeriod({ now })).toEqual({
+      startAt: now,
+      endAt: new Date("2026-10-31T15:59:59.999Z"),
+    });
+  });
+
+  it("uses separate thresholds for no-show and late-cancel violations", () => {
     expect(penaltyThresholdFor("NO_SHOW")).toBe(2);
     expect(penaltyThresholdFor("LATE_CANCEL")).toBe(4);
     expect(shouldStartPenalty(2, penaltyThresholdFor("NO_SHOW"))).toBe(true);

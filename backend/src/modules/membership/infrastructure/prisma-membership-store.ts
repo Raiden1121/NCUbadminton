@@ -28,8 +28,9 @@ function recipientView(user: {
   };
 }
 
-function snapshot(row: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt: Date | null }, now: Date): MembershipSnapshot {
+function snapshot(row: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt: Date | null; user?: { role: "MEMBER" | "ADMIN" | "SUPER_ADMIN" } | null }, now: Date): MembershipSnapshot {
   const result = effectiveMembership({
+    role: row.user?.role,
     tier: row.tier,
     premiumExpiresAt: row.premiumExpiresAt,
     expectedGraduationAt: row.expectedGraduationAt,
@@ -42,7 +43,7 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
   constructor(private readonly prisma: PrismaClient, private readonly codePepper: string) {}
 
   async getMembership(userId: string): Promise<MembershipSnapshot> {
-    const row = await this.prisma.membership.findUnique({ where: { userId } });
+    const row = await this.prisma.membership.findUnique({ where: { userId }, include: { user: { select: { role: true } } } });
     if (!row) throw new AppError({ statusCode: 404, code: "MEMBERSHIP_NOT_FOUND", message: "找不到會員資格。" });
     return snapshot(row, new Date());
   }
@@ -99,10 +100,17 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
       }
 
       const premiumStartedAt = input.now;
+      const currentEffectiveMembership = effectiveMembership({
+        role: owner.role,
+        tier: membership.tier,
+        premiumExpiresAt: membership.premiumExpiresAt,
+        expectedGraduationAt: membership.expectedGraduationAt,
+        now: input.now,
+      });
       let premiumExpiresAt = membership.premiumExpiresAt;
       let nextRole = owner.role;
       if (code.grant === "PREMIUM_MEMBERSHIP") {
-        if (membership.tier === "PREMIUM") {
+        if (currentEffectiveMembership.tier === "PREMIUM") {
           throw new AppError({ statusCode: 409, code: "MEMBERSHIP_ALREADY_PREMIUM", message: "目前已是有效的高級會員。" });
         }
         premiumExpiresAt = null;
@@ -140,12 +148,24 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
           action: "MEMBERSHIP_CODE_REDEEM",
           entityType: "PremiumCode",
           entityId: code.id,
-          before: { status: code.status, userRole: owner.role, membershipTier: membership.tier },
-          after: { status: "REDEEMED", grant: code.grant, userRole: nextRole, membershipTier: code.grant === "PREMIUM_MEMBERSHIP" ? "PREMIUM" : membership.tier },
+          before: { status: code.status, userRole: owner.role, membershipTier: currentEffectiveMembership.tier },
+          after: {
+            status: "REDEEMED",
+            grant: code.grant,
+            userRole: nextRole,
+            membershipTier: effectiveMembership({
+              role: nextRole,
+              tier: code.grant === "PREMIUM_MEMBERSHIP" ? "PREMIUM" : membership.tier,
+              premiumExpiresAt,
+              expectedGraduationAt: membership.expectedGraduationAt,
+              now: input.now,
+            }).tier,
+          },
         },
       });
 
       const effective = effectiveMembership({
+        role: nextRole,
         tier: code.grant === "PREMIUM_MEMBERSHIP" ? "PREMIUM" : membership.tier,
         premiumExpiresAt,
         expectedGraduationAt: membership.expectedGraduationAt,
@@ -216,6 +236,7 @@ export class PrismaMembershipStore implements MembershipStore, PremiumCodeRedemp
             }
             const tier = recipient.membership
               ? effectiveMembership({
+                  role: recipient.role,
                   tier: recipient.membership.tier,
                   premiumExpiresAt: recipient.membership.premiumExpiresAt,
                   expectedGraduationAt: recipient.membership.expectedGraduationAt,

@@ -26,7 +26,7 @@ export function WalletPage() {
   return (
     <div className="page-stack narrow-page">
       <section className="page-heading">
-        <div><span className="eyebrow">CLUB WALLET</span><h2>社團錢包</h2><p>查看 Token 餘額與每筆不可變更的交易紀錄。</p></div>
+        <div><span className="eyebrow">CLUB WALLET</span><h2>系羽錢包</h2><p>查看 Token 餘額與每筆不可變更的交易紀錄。</p></div>
       </section>
 
       {walletQuery.isPending && <div className="loading-state" role="status">正在載入錢包…</div>}
@@ -36,7 +36,7 @@ export function WalletPage() {
           <section className="wallet-balance-card">
             <span className="card-kicker">CURRENT BALANCE</span>
             <strong>{walletQuery.data.balance.toLocaleString("zh-TW")}</strong>
-            <span>社團 Token</span>
+            <span>系羽 Token</span>
           </section>
           <section className="panel transaction-panel">
             <div className="panel-heading"><div><span className="eyebrow">LEDGER</span><h3>交易紀錄</h3></div><span className="count-badge">{walletQuery.data.transactions.length} 筆</span></div>

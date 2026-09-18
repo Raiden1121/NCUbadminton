@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { getAccountStatus } from "../src/lib/account-status.js";
 
 describe("account status presentation", () => {
-  it("shows the admin role while preserving the normal membership tier", () => {
+  it("shows the admin role with the default Premium membership tier", () => {
     expect(getAccountStatus({
       role: "ADMIN",
       membership: { tier: "NORMAL", expiresAt: null },
     })).toEqual({
       roleLabel: "管理員",
-      membershipLabel: "一般會員",
-      membershipDetail: "可使用社團基本服務",
+      membershipLabel: "Premium 會員",
+      membershipDetail: "依 Portal 會員資格有效",
     });
   });
 

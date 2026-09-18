@@ -7,6 +7,12 @@ describe("API contracts", () => {
       id: "user-1",
       role: "MEMBER",
       membership: { tier: "NORMAL", expiresAt: null },
+      violationSummary: {
+        recentCount: 3,
+        noShowCount: 1,
+        lateCancelCount: 2,
+        activePenaltyEndsAt: null,
+      },
       portal: {
         identifier: "ray",
         chineseName: "陳宇睿",
@@ -22,6 +28,7 @@ describe("API contracts", () => {
     expect(result.portal.studentId).toBeNull();
     expect(result.portal.department).toBeNull();
     expect(result.portal.grade).toBeNull();
+    expect(result.violationSummary).toMatchObject({ noShowCount: 1, lateCancelCount: 2 });
     expect(result).not.toHaveProperty("accessToken");
     expect(result).not.toHaveProperty("avatarUrl");
   });

@@ -4,7 +4,7 @@ import {
   buildPenaltyPeriod,
   isLateCancellation,
   penaltyThresholdFor,
-  rollingViolationWindowStart,
+  violationCyclePeriod,
   shouldStartPenalty,
 } from "../domain/penalty.js";
 import type { NoShowJobStore } from "../application/no-show-job.js";
@@ -101,19 +101,33 @@ export class PrismaViolationStore implements NoShowJobStore {
       },
     });
 
+    const cycle = violationCyclePeriod(input.now);
     const recentViolations = await tx.violation.count({
       where: {
         userId: reservation.userId,
         type: input.type,
-        occurredAt: { gte: rollingViolationWindowStart(input.now), lte: input.now },
+        occurredAt: { gte: cycle.startAt, lt: cycle.endAt },
       },
     });
-    if (!shouldStartPenalty(recentViolations, penaltyThresholdFor(input.type))) return { changed: true, penaltyCreated: false };
+    const lateCancellationWarning = input.type === "LATE_CANCEL"
+      ? async () => createImportantNotificationInTransaction(tx, {
+          userId: reservation.userId,
+          title: "Late Cancel 違規提醒",
+          body: `你在開場前 1 小時內取消，已記錄 1 次 Late Cancel 違規。本期累計 ${recentViolations} 次。`,
+        })
+      : async () => undefined;
+    if (!shouldStartPenalty(recentViolations, penaltyThresholdFor(input.type))) {
+      await lateCancellationWarning();
+      return { changed: true, penaltyCreated: false };
+    }
 
     const activePenalty = await tx.penalty.findFirst({
       where: { userId: reservation.userId, startAt: { lte: input.now }, endAt: { gt: input.now } },
     });
-    if (activePenalty) return { changed: true, penaltyCreated: false };
+    if (activePenalty) {
+      await lateCancellationWarning();
+      return { changed: true, penaltyCreated: false };
+    }
 
     const period = buildPenaltyPeriod({ now: input.now });
     await tx.penalty.create({
@@ -122,7 +136,9 @@ export class PrismaViolationStore implements NoShowJobStore {
     await createImportantNotificationInTransaction(tx, {
       userId: reservation.userId,
       title: "Penalty 已啟用",
-      body: `你在最近 60 天內的 ${input.type === "NO_SHOW" ? "No-show" : "Late Cancel"} 違規已達門檻，Penalty 將持續 14 天。`,
+      body: input.type === "LATE_CANCEL"
+        ? `你在開場前 1 小時內取消，已記錄 1 次 Late Cancel 違規；本期已達門檻，Penalty 將持續至 ${period.endAt.toISOString()}。`
+        : `你在本期的 No-show 違規已達門檻，Penalty 將持續至 ${period.endAt.toISOString()}。`,
     });
     return { changed: true, penaltyCreated: true };
   }

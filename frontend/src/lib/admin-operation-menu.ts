@@ -4,7 +4,7 @@ export const ADMIN_OPERATION_TABS = [
   { id: "token-topup", label: "會員 Token" },
   { id: "cash-accounting", label: "管理記帳" },
   { id: "competition", label: "新增比賽公告" },
-  { id: "notification", label: "發布社團通知" },
+  { id: "notification", label: "發布系羽通知" },
 ] as const;
 
 export type AdminOperationId = (typeof ADMIN_OPERATION_TABS)[number]["id"];

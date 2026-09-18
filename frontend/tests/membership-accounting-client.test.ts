@@ -27,7 +27,7 @@ describe("membership, accounting and QR API client", () => {
   it("redeems an access code and records cash operations with idempotency", async () => {
     vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
     const membership = { tier: "PREMIUM", expiresAt: "2027-06-30T00:00:00.000Z", expectedGraduationAt: "2027-06-30T00:00:00.000Z" };
-    const entry = { id: "entry-1", kind: "BALL_PURCHASE", direction: "EXPENSE", amount: 300, userId: null, description: "買球", occurredAt: "2026-09-16T00:00:00.000Z", operatorAdminId: "admin-1", status: "ACTIVE" as const, voidedAt: null, voidedById: null, voidReason: null, replacementOfId: null };
+    const entry = { id: "entry-1", kind: "BALL_PURCHASE", direction: "EXPENSE", amount: 300, userId: null, userName: null, description: "買球", occurredAt: "2026-09-16T00:00:00.000Z", operatorAdminId: "admin-1", status: "ACTIVE" as const, voidedAt: null, voidedById: null, voidReason: null, replacementOfId: null };
     const fetcher = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify(membership), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify(entry), { status: 201 }))

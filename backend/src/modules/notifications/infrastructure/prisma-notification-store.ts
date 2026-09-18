@@ -13,11 +13,13 @@ function toView(row: {
 
 function notificationCandidate(user: {
   id: string;
+  role: "MEMBER" | "ADMIN" | "SUPER_ADMIN";
   portalIdentity: { email: string | null } | null;
   membership: { tier: "NORMAL" | "PREMIUM"; premiumExpiresAt: Date | null; expectedGraduationAt?: Date | null } | null;
 }, now: Date, sessionReserver: boolean): NotificationRecipientCandidate {
   const tier = user.membership
     ? effectiveMembership({
+        role: user.role,
         tier: user.membership.tier,
         premiumExpiresAt: user.membership.premiumExpiresAt,
         expectedGraduationAt: user.membership.expectedGraduationAt ?? null,
@@ -87,6 +89,7 @@ export class PrismaNotificationStore implements NotificationStore {
             : {},
         select: {
           id: true,
+          role: true,
           portalIdentity: { select: { email: true } },
           membership: { select: { tier: true, premiumExpiresAt: true, expectedGraduationAt: true } },
           reservations: input.courtSessionId ? { where: { courtSessionId: input.courtSessionId }, select: { id: true } } : false,

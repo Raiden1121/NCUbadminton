@@ -39,12 +39,14 @@ export function frozenOrder(
 }
 
 export function effectiveMembershipTier(input: {
+  role?: "MEMBER" | "ADMIN" | "SUPER_ADMIN" | undefined;
   tier: "NORMAL" | "PREMIUM";
   premiumExpiresAt: Date | null;
   expectedGraduationAt?: Date | null;
   now: Date;
 }): "NORMAL" | "PREMIUM" {
   return effectiveMembership({
+    role: input.role,
     tier: input.tier,
     premiumExpiresAt: input.premiumExpiresAt,
     expectedGraduationAt: input.expectedGraduationAt ?? null,

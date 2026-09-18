@@ -8,6 +8,7 @@ import {
   archiveAdminCourtSession,
   archiveAdminCompetition,
   voidAdminCashEntry,
+  resetAdminPenalty,
   getAdminAccountingSummary,
   getAdminDashboardDetails,
   getAdminAuditLogs,
@@ -211,7 +212,7 @@ describe("web API client", () => {
   it("supports batch membership codes and audited admin corrections", async () => {
     vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
     const codes = [{ id: "code-1", code: "NCU-ONE", codePrefix: "NCU-ONE", grant: "PREMIUM_MEMBERSHIP" as const, expiresAt: "2026-09-23T00:00:00.000Z", recipient: null, emailStatus: "NOT_REQUESTED" as const }];
-    const entry = { id: "entry-1", kind: "BALL_PURCHASE" as const, direction: "EXPENSE" as const, amount: 300, userId: null, description: "買球", occurredAt: "2026-09-16T00:00:00.000Z", operatorAdminId: "admin-1", status: "ACTIVE" as const, voidedAt: null, voidedById: null, voidReason: null, replacementOfId: null };
+    const entry = { id: "entry-1", kind: "BALL_PURCHASE" as const, direction: "EXPENSE" as const, amount: 300, userId: null, userName: null, description: "買球", occurredAt: "2026-09-16T00:00:00.000Z", operatorAdminId: "admin-1", status: "ACTIVE" as const, voidedAt: null, voidedById: null, voidReason: null, replacementOfId: null };
     const fetcher = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify(codes), { status: 201 }))
       .mockResolvedValueOnce(new Response(JSON.stringify(entry), { status: 200 }))
@@ -226,6 +227,19 @@ describe("web API client", () => {
     await expect(getAdminAccountingSummary("http://localhost:3000", { from: "2026-09-09T00:00:00.000Z", to: "2026-09-16T00:00:00.000Z" })).resolves.toMatchObject({ expense: 300 });
     expect(fetcher).toHaveBeenNthCalledWith(1, "http://localhost:3000/api/v1/admin/premium-codes/batch", expect.objectContaining({ method: "POST" }));
     expect(fetcher).toHaveBeenNthCalledWith(2, "http://localhost:3000/api/v1/admin/accounting/entries/entry-1/void", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("resets a penalty with CSRF protection and an internal reason", async () => {
+    vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+
+    await expect(resetAdminPenalty("penalty-1", "已完成補課", "http://localhost:3000")).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith("http://localhost:3000/api/v1/admin/penalties/penalty-1/reset", {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": "csrf-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "已完成補課" }),
+    });
   });
 
   it("sends one recipient id per targeted membership code batch", async () => {

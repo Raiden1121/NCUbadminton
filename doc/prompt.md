@@ -1517,10 +1517,19 @@ NO_SHOW
 使用：
 
 ```text
-rolling 60 days
+固定雙月週期
 ```
 
-不是固定兩個月 Reset。
+週期為當月 1 日至下個月最後一天。
+
+例如：
+
+```text
+9/1–10/31
+11/1–12/31
+```
+
+每個新週期開始時重新計算違規門檻。
 
 歷史紀錄：
 
@@ -1528,7 +1537,7 @@ rolling 60 days
 永久保留
 ```
 
-但是超過 60 天：
+但是超過目前雙月週期：
 
 ```text
 不影響 Penalty
@@ -1538,7 +1547,7 @@ rolling 60 days
 
 # 52. Penalty Trigger
 
-最近 60 天：
+目前雙月週期：
 
 ```text
 NO_SHOW >= 2
@@ -1575,9 +1584,7 @@ Activate Penalty
 
 # 53. Penalty Duration
 
-```text
-14 days
-```
+Penalty 持續至目前雙月週期的最後一天。
 
 保存：
 
@@ -2411,7 +2418,7 @@ Premium Expiry
 
 Wallet Balance
 
-Last 60 days:
+Current two-month cycle:
 No-show x / 2
 Late Cancel x / 4
 
@@ -2702,8 +2709,8 @@ Asia/Taipei
 
 ```text
 1-hour lock
-60-day rolling window
-14-day penalty
+fixed two-month violation cycle
+penalty through cycle end
 session end no-show
 ```
 
@@ -2833,13 +2840,13 @@ waitlist + session end
 # 97. Penalty Test
 
 ```text
-2 NO_SHOW in rolling 60 days
-→ 14 day penalty
+2 NO_SHOW in the current two-month cycle
+→ penalty until the cycle end
 ```
 
 ```text
-4 LATE_CANCEL in rolling 60 days
-→ 14 day penalty
+4 LATE_CANCEL in the current two-month cycle
+→ penalty until the cycle end
 ```
 
 ```text
@@ -2978,8 +2985,8 @@ Auto Promotion
 ```text
 Late Cancel
 No-show
-60-day window
-14-day penalty
+two-month cycle
+penalty through cycle end
 Cloud Scheduler
 ```
 
@@ -3090,13 +3097,13 @@ Insufficient Token = full cash payment
 
 No-show determined at session end
 
-Rolling 60-day violation window
+Fixed two-month violation cycle
 
 2 No-shows → penalty
 
 4 Late Cancels → penalty
 
-Penalty = 14 days
+Penalty lasts until the current two-month cycle ends
 
 Admin has no QR/payment/violation
 

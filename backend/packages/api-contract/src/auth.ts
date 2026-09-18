@@ -19,11 +19,19 @@ export const membershipSummarySchema = z.object({
   expectedGraduationAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
+export const violationSummarySchema = z.object({
+  recentCount: z.number().int().nonnegative(),
+  noShowCount: z.number().int().nonnegative(),
+  lateCancelCount: z.number().int().nonnegative(),
+  activePenaltyEndsAt: z.string().datetime({ offset: true }).nullable(),
+});
+
 export const meResponseSchema = z.object({
   id: z.string(),
   role: z.enum(["MEMBER", "ADMIN", "SUPER_ADMIN"]),
   membership: membershipSummarySchema,
   portal: portalProfileSchema,
+  violationSummary: violationSummarySchema.optional(),
 });
 
 export const apiErrorSchema = z.object({

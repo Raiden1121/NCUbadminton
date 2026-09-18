@@ -16,7 +16,7 @@ const navigation = [
   { to: "/", label: "首頁", icon: "home", end: true },
   { to: "/reservations", label: "場地預約", icon: "calendar", end: false },
   { to: "/competitions", label: "比賽公告", icon: "competition", end: false },
-  { to: "/wallet", label: "社團錢包", icon: "wallet", end: false },
+  { to: "/wallet", label: "系羽錢包", icon: "wallet", end: false },
   { to: "/admin", label: "管理總覽", icon: "dashboard", end: true, adminOnly: true },
   { to: "/admin/operations", label: "管理操作", icon: "settings", end: false, adminOnly: true },
   { to: "/profile", label: "個人資料", icon: "user", end: false },
@@ -62,8 +62,8 @@ export function AppShell({ me, children }: AppShellProps) {
           <NavLink
             className={({ isActive }) => `notification-link${isActive ? " active" : ""}`}
             to="/notifications"
-            aria-label={`社團通知${unreadCount > 0 ? `，${unreadCount} 則未讀` : ""}`}
-            title="社團通知"
+            aria-label={`系羽通知${unreadCount > 0 ? `，${unreadCount} 則未讀` : ""}`}
+            title="系羽通知"
           >
             <Bell className="bell-svg" aria-hidden="true" size={21} strokeWidth={1.8} />
             {unreadCount > 0 && <span className="notification-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>}
@@ -77,7 +77,7 @@ export function AppShell({ me, children }: AppShellProps) {
           <div className="sidebar-intro">
             <span className="eyebrow">MEMBER PORTAL</span>
             <h1>羽球社會員<br />工作台</h1>
-            <p>管理預約、資格與社團通知。</p>
+            <p>管理預約、資格與系羽通知。</p>
           </div>
           <nav className="desktop-nav">
             {visibleNavigation.map((item) => (

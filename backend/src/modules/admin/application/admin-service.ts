@@ -24,6 +24,7 @@ export interface AdminDashboardView {
       direction: "INCOME" | "EXPENSE";
       amount: number;
       userId: string | null;
+      userName: string | null;
       description: string | null;
       occurredAt: Date;
       operatorAdminId: string;
@@ -201,6 +202,7 @@ export interface AdminStore {
   getSessionDetails?(sessionId: string): Promise<AdminSessionDetailsView>;
   getUserActivity?(userId: string): Promise<AdminUserActivityView>;
   getAuditLogs?(input?: { entityType?: string; entityId?: string; limit?: number }): Promise<AdminAuditLogView[]>;
+  resetPenalty?(input: { penaltyId: string; actorAdminId: string; reason: string }): Promise<void>;
 }
 
 export interface AdminApplication {
@@ -211,6 +213,7 @@ export interface AdminApplication {
   getSessionDetails?(sessionId: string): Promise<AdminSessionDetailsView>;
   getUserActivity?(userId: string): Promise<AdminUserActivityView>;
   getAuditLogs?(input?: { entityType?: string; entityId?: string; limit?: number }): Promise<AdminAuditLogView[]>;
+  resetPenalty?(input: { penaltyId: string; actorAdminId: string; reason: string }): Promise<void>;
 }
 
 export function createAdminApplication(input: { store: AdminStore }): AdminApplication {
@@ -224,5 +227,6 @@ export function createAdminApplication(input: { store: AdminStore }): AdminAppli
     ...(input.store.getSessionDetails ? { getSessionDetails: (value: string) => input.store.getSessionDetails!(value) } : {}),
     ...(input.store.getUserActivity ? { getUserActivity: (value: string) => input.store.getUserActivity!(value) } : {}),
     ...(input.store.getAuditLogs ? { getAuditLogs: (value?: { entityType?: string; entityId?: string; limit?: number }) => input.store.getAuditLogs!(value) } : {}),
+    ...(input.store.resetPenalty ? { resetPenalty: (value: { penaltyId: string; actorAdminId: string; reason: string }) => input.store.resetPenalty!(value) } : {}),
   };
 }

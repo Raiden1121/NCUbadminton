@@ -23,7 +23,7 @@ export function ReservationPaymentDialog({
         <div className="payment-choice-list">
           <button className="payment-choice" type="button" onClick={() => onConfirm("TOKEN")} disabled={pending}>
             <span className="payment-choice-mark" aria-hidden="true">T</span>
-            <span><strong>使用 Token</strong><small>報到時從社團錢包扣款</small></span>
+            <span><strong>使用 Token</strong><small>報到時從系羽錢包扣款</small></span>
           </button>
           <button className="payment-choice" type="button" onClick={() => onConfirm("CASH")} disabled={pending}>
             <span className="payment-choice-mark payment-choice-mark-cash" aria-hidden="true">$</span>

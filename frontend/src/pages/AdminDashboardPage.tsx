@@ -8,10 +8,13 @@ import {
   ReceiptText,
   Trash2,
   Trophy,
+  UsersRound,
 } from "lucide-react";
 import type {
+  AdminDashboard,
   AdminDashboardDetails,
   CashLedgerEntry,
+  CashSummary,
   Competition,
   CourtSession,
 } from "@ncu-mis-badminton/api-contract";
@@ -26,6 +29,7 @@ import {
   getAdminSessionDetails,
   joinAdminCourtSession,
   cancelAdminCourtSession,
+  resetAdminPenalty,
   updateAdminCompetition,
   updateAdminCourtSession,
   voidAdminCashEntry,
@@ -35,8 +39,10 @@ import {
 } from "../lib/api-client.js";
 import { AdminDetailDrawer } from "../components/AdminDetailDrawer.js";
 import {
+  CashVoidDialog,
   EditCashDialog,
   EditCompetitionDialog,
+  ResetPenaltyDialog,
   EditSessionDialog,
 } from "../components/AdminEditDialog.js";
 import {
@@ -45,6 +51,7 @@ import {
   type AccountingRange,
 } from "../lib/accounting-range.js";
 import { adminOperationPath } from "../lib/admin-operation-menu.js";
+import { removeVoidedCashEntry } from "../lib/admin-cash-accounting.js";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
   month: "numeric",
@@ -105,6 +112,10 @@ export function AdminDashboardPage() {
     useState<Competition | null>(null);
   const [editingCashEntry, setEditingCashEntry] =
     useState<EditableCashEntry | null>(null);
+  const [voidingCashEntry, setVoidingCashEntry] =
+    useState<CashLedgerEntry | null>(null);
+  const [resettingPenalty, setResettingPenalty] =
+    useState<AdminDashboardDetails["penalties"][number] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const dashboardQuery = useQuery({
@@ -134,6 +145,7 @@ export function AdminDashboardPage() {
   async function refreshAdminData(): Promise<void> {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-dashboard-details"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-accounting"] }),
       queryClient.invalidateQueries({ queryKey: ["court-sessions"] }),
       queryClient.invalidateQueries({ queryKey: ["competitions"] }),
@@ -199,8 +211,34 @@ export function AdminDashboardPage() {
   const cashVoidMutation = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       voidAdminCashEntry(id, reason),
+    onSuccess: async (voidedEntry) => {
+      queryClient.setQueriesData<CashSummary>({ queryKey: ["admin-accounting"] }, (summary) => summary ? removeVoidedCashEntry(summary, voidedEntry.id) : summary);
+      queryClient.setQueryData<AdminDashboard>(["admin-dashboard"], (dashboard) => {
+        if (!dashboard) return dashboard;
+        const income = dashboard.accounting.income - (voidedEntry.direction === "INCOME" ? voidedEntry.amount : 0);
+        const expense = dashboard.accounting.expense - (voidedEntry.direction === "EXPENSE" ? voidedEntry.amount : 0);
+        return {
+          ...dashboard,
+          accounting: {
+            ...dashboard.accounting,
+            income,
+            expense,
+            balance: income - expense,
+            recentEntries: dashboard.accounting.recentEntries.filter((entry) => entry.id !== voidedEntry.id),
+          },
+        };
+      });
+      setActionError(null);
+      setVoidingCashEntry(null);
+      await refreshAdminData();
+    },
+    onError: (error) => setActionError(errorMessage(error)),
+  });
+  const penaltyResetMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => resetAdminPenalty(id, reason),
     onSuccess: async () => {
       setActionError(null);
+      setResettingPenalty(null);
       await refreshAdminData();
     },
     onError: (error) => setActionError(errorMessage(error)),
@@ -243,23 +281,13 @@ export function AdminDashboardPage() {
     if (confirmAction("確定要封存這則比賽公告嗎？歷史紀錄會保留。"))
       competitionArchiveMutation.mutate(competition.id);
   }
-  function voidCashEntry(entry: CashLedgerEntry): void {
-    const walletMessage = entry.kind === "TOKEN_TOPUP" || entry.kind === "TOKEN_REFUND"
-      ? "相關 Token 會同步反向調整會員錢包。"
-      : "";
-    if (!confirmAction(`確定要作廢這筆記帳嗎？${walletMessage}`))
-      return;
-    const reason = window.prompt("請輸入作廢原因", "管理員作廢")?.trim();
-    if (reason) cashVoidMutation.mutate({ id: entry.id, reason });
-  }
-
   return (
     <div className="page-stack">
       <section className="page-heading">
         <div>
           <span className="eyebrow">ADMIN OPERATIONS</span>
           <h2>管理總覽</h2>
-          <p>查看近期場次、公告、會員與社團隊費。</p>
+          <p>查看近期場次、公告、會員與系羽隊費。</p>
         </div>
       </section>
       {actionError && (
@@ -448,11 +476,11 @@ export function AdminDashboardPage() {
                             <button
                               className="icon-button"
                               type="button"
-                              title="查看預約與付款紀錄"
-                              aria-label="查看場次紀錄"
+                              title="查看預約名單與紀錄"
+                              aria-label="查看預約名單與紀錄"
                               onClick={() => openSessionDetail(session.id)}
                             >
-                              <ReceiptText size={16} />
+                              <UsersRound size={16} />
                             </button>
                             <button
                               className="icon-button"
@@ -609,7 +637,7 @@ export function AdminDashboardPage() {
                           key={entry.id}
                         >
                           <div>
-                            <strong>{cashKindLabel(entry.kind)}</strong>
+                            <strong>{cashKindLabel(entry.kind)}{entry.userName ? ` · ${entry.userName}` : ""}</strong>
                             <span>
                               {entry.description || "無備註"} ·{" "}
                               {new Intl.DateTimeFormat("zh-TW", {
@@ -645,7 +673,11 @@ export function AdminDashboardPage() {
                                   type="button"
                                   title="作廢記帳"
                                   aria-label="作廢記帳"
-                                  onClick={() => voidCashEntry(entry)}
+                                  disabled={cashVoidMutation.isPending}
+                                  onClick={() => {
+                                    setActionError(null);
+                                    setVoidingCashEntry(entry);
+                                  }}
                                 >
                                   <Trash2 size={16} />
                                 </button>
@@ -677,6 +709,10 @@ export function AdminDashboardPage() {
         onClose={() => {
           setDetailSection(null);
           setSessionDetailId(null);
+        }}
+        onResetPenalty={(penalty) => {
+          setActionError(null);
+          setResettingPenalty(penalty);
         }}
       />
       {editingSession && (
@@ -710,6 +746,24 @@ export function AdminDashboardPage() {
           onSave={(input) =>
             cashCorrectionMutation.mutate({ id: editingCashEntry.id, input })
           }
+        />
+      )}
+      {voidingCashEntry && (
+        <CashVoidDialog
+          entry={voidingCashEntry}
+          pending={cashVoidMutation.isPending}
+          errorMessage={actionError}
+          onClose={() => setVoidingCashEntry(null)}
+          onSave={(reason) => cashVoidMutation.mutate({ id: voidingCashEntry.id, reason })}
+        />
+      )}
+      {resettingPenalty && (
+        <ResetPenaltyDialog
+          penalty={resettingPenalty}
+          pending={penaltyResetMutation.isPending}
+          errorMessage={actionError}
+          onClose={() => setResettingPenalty(null)}
+          onSave={(reason) => penaltyResetMutation.mutate({ id: resettingPenalty.id, reason })}
         />
       )}
     </div>

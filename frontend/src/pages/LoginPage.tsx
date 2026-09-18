@@ -43,7 +43,7 @@ export function LoginPage() {
           </button>
 
           <p className="login-help">
-            尚未加入羽球系隊？請洽社團管理員開通資格。
+            尚未加入羽球系隊？請洽系羽管理員開通資格。
           </p>
         </div>
         <footer className="login-footer">© 2026 NCU MIS Badminton Club</footer>

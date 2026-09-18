@@ -24,7 +24,7 @@ export function CompetitionsPage() {
         <div>
           <span className="eyebrow">CLUB COMPETITIONS</span>
           <h2>比賽公告</h2>
-          <p>查看社團賽事資訊，報名將依公告連結前往外部頁面。</p>
+          <p>查看系羽賽事資訊，報名將依公告連結前往外部頁面。</p>
         </div>
       </section>
 

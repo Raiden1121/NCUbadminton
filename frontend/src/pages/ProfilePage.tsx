@@ -6,12 +6,28 @@ import { useCurrentUser } from "../lib/current-user.js";
 import type { AuthenticatedOutletContext } from "../lib/auth-context.js";
 import { isAdminRole } from "../lib/roles.js";
 import { ApiClientError, redeemMembershipCode } from "../lib/api-client.js";
+import { violationCyclePeriodLabel } from "../lib/violation-period.js";
 
 function Field({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="profile-field">
       <span>{label}</span>
       <strong>{value || "尚未提供"}</strong>
+    </div>
+  );
+}
+
+function ViolationMetric({ label, count, limit }: { label: string; count: number; limit: number }) {
+  const filledCount = Math.min(Math.max(count, 0), limit);
+  return (
+    <div className="violation-metric">
+      <div className="violation-metric-heading">
+        <span>{label}</span>
+        <strong>{count} 次</strong>
+      </div>
+      <div className="violation-dots" role="img" aria-label={`${label} ${count} 次，共 ${limit} 次門檻`}>
+        {Array.from({ length: limit }, (_, index) => <span className={`violation-dot ${index < filledCount ? "is-filled" : ""}`} key={`${label}-${index}`} aria-hidden="true" />)}
+      </div>
     </div>
   );
 }
@@ -57,6 +73,11 @@ export function ProfilePage() {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const displayName = me?.portal.chineseName || "會員";
   const isAdmin = isAdminRole(me?.role);
+  const isPremiumMember = !isAdmin && me?.membership.tier === "PREMIUM";
+  const roleBadgeClass = isAdmin ? "role-admin" : isPremiumMember ? "role-premium" : "";
+  const roleBadgeLabel = me?.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : me?.role === "ADMIN" ? "ADMIN" : isPremiumMember ? "PREMIUM" : "MEMBER";
+  const violationSummary = me?.violationSummary;
+  const currentViolationPeriodLabel = violationCyclePeriodLabel();
 
   return (
     <div className="page-stack narrow-page">
@@ -70,10 +91,11 @@ export function ProfilePage() {
             <h3>{displayName}</h3>
             <p>NCU Portal 會員</p>
           </div>
-          <span className={`role-badge ${isAdmin ? "role-admin" : ""}`}>{me?.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : me?.role === "ADMIN" ? "ADMIN" : "MEMBER"}</span>
+          <span className={`role-badge ${roleBadgeClass}`}>{roleBadgeLabel}</span>
         </div>
-        <div className="profile-section"><span className="section-label">基本資料</span><div className="profile-fields"><Field label="中文姓名" value={me?.portal.chineseName ?? null} /><Field label="Email" value={me?.portal.email ?? null} /><Field label="科系" value={me?.portal.department ?? null} /></div></div>
-        {!isAdmin && <div className="profile-section"><span className="section-label">會員資格</span><div className="membership-detail"><span className="membership-dot" /><div><strong>{me?.membership.tier === "PREMIUM" ? "Premium 會員" : "一般會員"}</strong><p>{me?.membership.tier === "PREMIUM" ? (me.membership.expiresAt ? `有效至 ${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))}` : "依 Portal 會員資格有效") : "尚未設定 Premium 資格"}</p></div></div><MembershipCodeForm /></div>}
+         <div className="profile-section"><span className="section-label">基本資料</span><div className="profile-fields"><Field label="中文姓名" value={me?.portal.chineseName ?? null} /><Field label="Email" value={me?.portal.email ?? null} /><Field label="科系" value={me?.portal.department ?? null} /></div></div>
+         <div className="profile-section"><span className="section-label">違規次數</span><div className="violation-summary-grid"><ViolationMetric label="No-show" count={violationSummary?.noShowCount ?? 0} limit={2} /><ViolationMetric label="Late cancel" count={violationSummary?.lateCancelCount ?? 0} limit={4} /><div className="violation-penalty-field"><Field label="Penalty 期間" value={currentViolationPeriodLabel} /></div></div></div>
+         {!isAdmin && <div className="profile-section"><span className="section-label">會員資格</span><div className={`membership-detail ${isPremiumMember ? "membership-detail-premium" : ""}`}><span className={`membership-dot ${isPremiumMember ? "membership-dot-premium" : ""}`} /><div><strong>{me?.membership.tier === "PREMIUM" ? "Premium 會員" : "一般會員"}</strong><p>{me?.membership.tier === "PREMIUM" ? (me.membership.expiresAt ? `有效至 ${new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(new Date(me.membership.expiresAt))}` : "依 Portal 會員資格有效") : "尚未設定 Premium 資格"}</p></div></div>{me?.membership.tier === "NORMAL" && <MembershipCodeForm />}</div>}
         <div className="profile-section profile-actions">
           <div><span className="section-label">帳號操作</span><p>結束目前的 NCU Portal 登入工作階段。</p></div>
           <button className="button button-quiet profile-logout-button" type="button" onClick={() => setLogoutDialogOpen(true)}>登出帳號</button>

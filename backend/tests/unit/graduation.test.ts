@@ -42,4 +42,14 @@ describe("Portal graduation rules", () => {
       now,
     })).toEqual({ tier: "PREMIUM", expiresAt: null });
   });
+
+  it.each(["ADMIN", "SUPER_ADMIN"] as const)("treats %s as Premium by default", (role) => {
+    expect(effectiveMembership({
+      role,
+      tier: "NORMAL",
+      premiumExpiresAt: null,
+      expectedGraduationAt: null,
+      now: new Date("2026-09-18T00:00:00.000Z"),
+    })).toEqual({ tier: "PREMIUM", expiresAt: null });
+  });
 });

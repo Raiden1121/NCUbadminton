@@ -298,6 +298,7 @@ model Reservation {
   checkedInAt        DateTime?            @db.Timestamptz(6)
   noShowAt           DateTime?            @db.Timestamptz(6)
   cancellationReason String?
+  memberHiddenAt     DateTime?            @db.Timestamptz(6)
   bookingGroup       BookingGroup         @relation(fields: [bookingGroupId], references: [id], onDelete: Restrict)
   courtSession       CourtSession         @relation(fields: [courtSessionId], references: [id], onDelete: Restrict)
   user               User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -309,6 +310,7 @@ model Reservation {
   @@unique([bookingGroupId, courtSessionId])
   @@index([courtSessionId, status, lockedRank])
   @@index([userId, status, reservedAt])
+  @@index([userId, memberHiddenAt, reservedAt])
 }
 
 model AdminParticipation {

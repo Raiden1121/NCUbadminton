@@ -30,6 +30,11 @@ describe("admin layout contracts", () => {
     expect(dashboardSource).toContain("cancelAdminCourtSession");
     expect(dashboardSource).toContain("預約");
     expect(dashboardSource).toContain("取消預約");
+    expect(readFileSync(new URL("../src/components/AdminDetailDrawer.tsx", import.meta.url), "utf8")).toContain("預約名單");
+  });
+
+  it("labels checked-in reservations as completed in admin details", () => {
+    expect(readFileSync(new URL("../src/components/AdminDetailDrawer.tsx", import.meta.url), "utf8")).toContain('CHECKED_IN: "已完成"');
   });
 
   it("keeps recent session rows compact and opens the complete time range as detail", () => {

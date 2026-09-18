@@ -4,6 +4,25 @@ import { hashPremiumCode } from "../../src/modules/membership/domain/premium-cod
 import { PrismaMembershipStore } from "../../src/modules/membership/infrastructure/prisma-membership-store.js";
 
 describe("Prisma membership store", () => {
+  it("reports an admin as Premium even when the stored membership tier is normal", async () => {
+    const findUnique = vi.fn(async () => ({
+      tier: "NORMAL" as const,
+      premiumExpiresAt: null,
+      expectedGraduationAt: null,
+      user: { role: "SUPER_ADMIN" as const },
+    }));
+    const prisma = { membership: { findUnique } } as unknown as PrismaClient;
+
+    await expect(new PrismaMembershipStore(prisma, "test-pepper").getMembership("admin-1")).resolves.toMatchObject({
+      tier: "PREMIUM",
+      expiresAt: null,
+    });
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { userId: "admin-1" },
+      include: { user: { select: { role: true } } },
+    });
+  });
+
   it("redeems Premium without requiring Portal graduation data", async () => {
     const now = new Date("2026-09-18T00:00:00.000Z");
     const updateMembership = vi.fn(async () => undefined);
@@ -137,7 +156,7 @@ describe("Prisma membership store", () => {
       codeHash: hashPremiumCode("NCU-ADMIN", "test-pepper"),
       userId: "user-1",
       now,
-    })).resolves.toMatchObject({ membershipTier: "NORMAL" });
+    })).resolves.toMatchObject({ membershipTier: "PREMIUM" });
     expect(updateUser).toHaveBeenCalledWith({ where: { id: "user-1" }, data: { role: "ADMIN" } });
   });
 

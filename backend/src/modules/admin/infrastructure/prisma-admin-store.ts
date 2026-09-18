@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { AppError } from "../../../lib/errors.js";
 import type {
   AdminApplication,
@@ -54,6 +54,7 @@ function toAdminUserView(user: UserSummaryRecord, now: Date): AdminUserView {
     id: user.id,
     role: user.role,
     membershipTier: user.membership && effectiveMembership({
+      role: user.role,
       tier: user.membership.tier,
       premiumExpiresAt: user.membership.premiumExpiresAt,
       expectedGraduationAt: user.membership.expectedGraduationAt,
@@ -182,12 +183,50 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
     });
   }
 
+  async resetPenalty(input: { penaltyId: string; actorAdminId: string; reason: string }): Promise<void> {
+    const reason = input.reason.trim();
+    if (!reason) throw new AppError({ statusCode: 400, code: "PENALTY_RESET_REASON_REQUIRED", message: "重置 Penalty 需要填寫原因。" });
+
+    await this.prisma.$transaction(async (tx) => {
+      const actor = await tx.user.findUnique({ where: { id: input.actorAdminId }, select: { role: true } });
+      if (!actor || !isAdminRole(actor.role)) {
+        throw new AppError({ statusCode: 403, code: "ADMIN_REQUIRED", message: "只有管理員可以重置 Penalty。" });
+      }
+
+      await tx.$executeRaw(Prisma.sql`SELECT "id" FROM "Penalty" WHERE "id" = CAST(${input.penaltyId} AS uuid) FOR UPDATE`);
+      const penalty = await tx.penalty.findUnique({ where: { id: input.penaltyId } });
+      if (!penalty) throw new AppError({ statusCode: 404, code: "PENALTY_NOT_FOUND", message: "找不到 Penalty。" });
+
+      const now = new Date();
+      if (penalty.startAt > now || penalty.endAt <= now) {
+        throw new AppError({ statusCode: 409, code: "PENALTY_NOT_ACTIVE", message: "這筆 Penalty 目前不是有效處分。" });
+      }
+
+      await tx.penalty.update({ where: { id: penalty.id }, data: { endAt: now } });
+      await tx.auditLog.create({
+        data: {
+          actorAdminId: input.actorAdminId,
+          action: "PENALTY_RESET",
+          entityType: "Penalty",
+          entityId: penalty.id,
+          before: {
+            userId: penalty.userId,
+            triggerType: penalty.triggerType,
+            startAt: penalty.startAt.toISOString(),
+            endAt: penalty.endAt.toISOString(),
+          },
+          after: { endAt: now.toISOString(), reason },
+        },
+      });
+    });
+  }
+
   async getDashboard(input: { viewerAdminId?: string } = {}): Promise<AdminDashboardView> {
     const now = new Date();
     const [totalUsers, admins, premium, openSessions, upcomingSessions, confirmed, waitlisted, activePenalties, pendingOutboxJobs] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.count({ where: { role: { in: ["ADMIN", "SUPER_ADMIN"] } } }),
-      this.prisma.membership.count({ where: { tier: "PREMIUM" } }),
+      this.prisma.user.count({ where: { OR: [{ role: { in: ["ADMIN", "SUPER_ADMIN"] } }, { membership: { is: { tier: "PREMIUM" } } }] } }),
       this.prisma.courtSession.count({ where: { status: "OPEN", startsAt: { gte: now } } }),
       this.prisma.courtSession.count({ where: { status: "OPEN", startsAt: { gte: now } } }),
       this.prisma.reservation.count({ where: { status: "CONFIRMED" } }),
@@ -197,7 +236,9 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
     ]);
     const courtSessionClient = this.prisma.courtSession as unknown as { findMany?: (input: unknown) => Promise<AdminDashboardView["recentSessions"]> } | undefined;
     const competitionClient = this.prisma.competition as unknown as { findMany?: (input: unknown) => Promise<AdminDashboardView["recentCompetitions"]> } | undefined;
-    type DashboardCashEntry = AdminDashboardView["accounting"]["recentEntries"][number];
+    type DashboardCashEntry = AdminDashboardView["accounting"]["recentEntries"][number] & {
+      user?: { displayName: string | null; portalIdentity: { chineseName: string | null } | null } | null;
+    };
     const cashLedgerClient = this.prisma.cashLedgerEntry as unknown as { findMany?: (input: unknown) => Promise<DashboardCashEntry[]> } | undefined;
     const recentSessionRows = typeof courtSessionClient?.findMany === "function"
       ? await courtSessionClient.findMany({ where: { status: "OPEN", startsAt: { gte: now } }, orderBy: { startsAt: "asc" }, take: 5 })
@@ -227,7 +268,11 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       ? await competitionClient.findMany({ where: { publishedAt: { not: null }, archivedAt: null, startsAt: { gte: now } }, orderBy: { startsAt: "asc" }, take: 5 })
       : [];
     const accountingRows = typeof cashLedgerClient?.findMany === "function"
-      ? await cashLedgerClient.findMany({ where: { status: "ACTIVE", occurredAt: { gte: new Date(0), lte: now } }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }] })
+      ? await cashLedgerClient.findMany({
+          where: { status: "ACTIVE", occurredAt: { gte: new Date(0), lte: now } },
+          orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+          include: { user: { select: { displayName: true, portalIdentity: { select: { chineseName: true } } } } },
+        })
       : [];
     const accountingEntries = accountingRows.map((entry) => ({
       id: entry.id,
@@ -235,6 +280,7 @@ export class PrismaAdminStore implements AdminStore, AdminApplication {
       direction: entry.direction,
       amount: entry.amount,
       userId: entry.userId,
+      userName: entry.user?.portalIdentity?.chineseName || entry.user?.displayName || null,
       description: entry.description,
       occurredAt: entry.occurredAt,
       operatorAdminId: entry.operatorAdminId,

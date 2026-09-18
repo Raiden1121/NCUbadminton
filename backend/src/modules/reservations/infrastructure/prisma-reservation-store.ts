@@ -8,6 +8,7 @@ import type {
   ReservationPaymentPreference,
   ReservationStore,
   ReservationView,
+  SessionParticipantView,
 } from "../application/reservation-service.js";
 import type { PrismaViolationStore } from "../../violations/infrastructure/prisma-violation-store.js";
 import { createImportantNotificationInTransaction } from "../../notifications/infrastructure/prisma-notification-events.js";
@@ -22,6 +23,8 @@ import {
 } from "../domain/pricing.js";
 
 const ACTIVE_STATUSES = ["CONFIRMED", "WAITLISTED"] as const;
+const MEMBER_HISTORY_STATUSES = ["CHECKED_IN", "NO_SHOW", "CANCELLED", "SESSION_CANCELLED"] as const;
+const MEMBER_RESERVATION_HISTORY_DAYS = 7;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
 function notFound(code: string, message: string): AppError {
@@ -113,6 +116,7 @@ function candidateFromRow(row: Awaited<ReturnType<typeof activeRows>>[number], n
   return {
     id: row.id,
     membershipTier: effectiveMembershipTier({
+      role: row.user.role,
       tier: row.user.membership?.tier ?? "NORMAL",
       premiumExpiresAt: row.user.membership?.premiumExpiresAt ?? null,
       expectedGraduationAt: row.user.membership?.expectedGraduationAt ?? null,
@@ -208,39 +212,113 @@ export class PrismaReservationStore implements ReservationStore {
     return sessions.map(sessionView);
   }
 
-  async listMyReservations(userId: string): Promise<ReservationView[]> {
+  async listSessionParticipants(courtSessionId: string): Promise<SessionParticipantView[]> {
+    const session = await this.prisma.courtSession.findUnique({
+      where: { id: courtSessionId },
+      select: { id: true, startsAt: true, status: true },
+    });
+    if (!session || session.status !== "OPEN" || session.startsAt < new Date()) {
+      throw notFound("COURT_SESSION_NOT_FOUND", "找不到可查看的場次。");
+    }
+
+    const [reservations, adminParticipations] = await Promise.all([
+      this.prisma.reservation.findMany({
+        where: { courtSessionId, status: { in: [...ACTIVE_STATUSES] } },
+        select: {
+          id: true,
+          status: true,
+          rank: true,
+          waitlistPosition: true,
+          reservedAt: true,
+          user: { select: { id: true, displayName: true, portalIdentity: { select: { chineseName: true } } } },
+        },
+        orderBy: [{ status: "asc" }, { rank: "asc" }, { waitlistPosition: "asc" }, { reservedAt: "asc" }, { id: "asc" }],
+      }),
+      this.prisma.adminParticipation.findMany({
+        where: { courtSessionId, cancelledAt: null },
+        select: {
+          id: true,
+          joinedAt: true,
+          adminUser: { select: { id: true, displayName: true, portalIdentity: { select: { chineseName: true } } } },
+        },
+        orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
+      }),
+    ]);
+
+    return [
+      ...reservations.map((reservation) => ({
+        id: reservation.user.id,
+        name: reservation.user.portalIdentity?.chineseName || reservation.user.displayName || "未命名會員",
+        kind: "MEMBER" as const,
+        status: (reservation.status === "CONFIRMED" ? "CONFIRMED" : "WAITLISTED") as "CONFIRMED" | "WAITLISTED",
+        rank: reservation.rank,
+        waitlistPosition: reservation.waitlistPosition,
+      })),
+      ...adminParticipations.map((participation) => ({
+        id: participation.adminUser.id,
+        name: participation.adminUser.portalIdentity?.chineseName || participation.adminUser.displayName || "未命名管理員",
+        kind: "ADMIN" as const,
+        status: "PARTICIPATING" as const,
+        rank: null,
+        waitlistPosition: null,
+      })),
+    ];
+  }
+
+  async listMyReservations(userId: string, now = new Date()): Promise<ReservationView[]> {
+    const historyCutoff = new Date(now.getTime() - MEMBER_RESERVATION_HISTORY_DAYS * 24 * 60 * 60 * 1000);
     return this.prisma.$transaction(async (tx) => {
       const reservations = await tx.reservation.findMany({
-        where: { userId },
+        where: {
+          userId,
+          memberHiddenAt: null,
+          courtSession: { endsAt: { gte: historyCutoff } },
+        },
         include: { courtSession: true, bookingGroup: true },
         orderBy: { reservedAt: "desc" },
       });
       const views: ReservationView[] = [];
       const qrTokensByBookingGroup = new Map<string, string>();
       for (const reservation of reservations) {
-        let qrToken = qrTokensByBookingGroup.get(reservation.bookingGroup.id);
-        if (!qrToken && reservation.bookingGroup.qrTokenCiphertext) {
-          try {
-            qrToken = decryptQrToken(reservation.bookingGroup.qrTokenCiphertext, this.qrPepper);
-          } catch {
-            qrToken = undefined;
+        let qrToken: string | undefined;
+        if (ACTIVE_STATUSES.includes(reservation.status as typeof ACTIVE_STATUSES[number])) {
+          qrToken = qrTokensByBookingGroup.get(reservation.bookingGroup.id);
+          if (!qrToken && reservation.bookingGroup.qrTokenCiphertext) {
+            try {
+              qrToken = decryptQrToken(reservation.bookingGroup.qrTokenCiphertext, this.qrPepper);
+            } catch {
+              qrToken = undefined;
+            }
           }
+          if (!qrToken) {
+            qrToken = createOpaqueToken();
+            await tx.bookingGroup.update({
+              where: { id: reservation.bookingGroup.id },
+              data: {
+                qrTokenHash: hashOpaqueToken(qrToken, this.qrPepper),
+                qrTokenCiphertext: encryptQrToken(qrToken, this.qrPepper),
+              },
+            });
+          }
+          qrTokensByBookingGroup.set(reservation.bookingGroup.id, qrToken);
         }
-        if (!qrToken) {
-          qrToken = createOpaqueToken();
-          await tx.bookingGroup.update({
-            where: { id: reservation.bookingGroup.id },
-            data: {
-              qrTokenHash: hashOpaqueToken(qrToken, this.qrPepper),
-              qrTokenCiphertext: encryptQrToken(qrToken, this.qrPepper),
-            },
-          });
-        }
-        qrTokensByBookingGroup.set(reservation.bookingGroup.id, qrToken);
         views.push(reservationView({ ...reservation, paymentPreference: reservation.bookingGroup.paymentPreference }, reservation.courtSession, qrToken));
       }
       return views;
     });
+  }
+
+  async hideMyReservation(userId: string, reservationId: string): Promise<void> {
+    const result = await this.prisma.reservation.updateMany({
+      where: {
+        id: reservationId,
+        userId,
+        memberHiddenAt: null,
+        status: { in: [...MEMBER_HISTORY_STATUSES] },
+      },
+      data: { memberHiddenAt: new Date() },
+    });
+    if (result.count !== 1) throw notFound("RESERVATION_HISTORY_NOT_FOUND", "找不到可刪除的預約紀錄。");
   }
 
   async createSession(input: {
@@ -308,6 +386,7 @@ export class PrismaReservationStore implements ReservationStore {
 
       session = await lockIfDue(tx, session, now);
       const membershipTier = effectiveMembershipTier({
+        role: user.role,
         tier: user.membership?.tier ?? "NORMAL",
         premiumExpiresAt: user.membership?.premiumExpiresAt ?? null,
         expectedGraduationAt: user.membership?.expectedGraduationAt ?? null,

@@ -7,7 +7,7 @@
 3. Portal OAuth、state replay protection、Basic Auth token exchange、nullable identity sync、User provisioning、HttpOnly DB session、CSRF、logout、`/me`、bootstrap Admin。
 4. Membership / Premium Code：hash-only one-time code、transaction redemption、active Premium extension、revoke、RBAC。
 5. Court Session / Reservation / Ranking：pure ranking service、one-hour freeze、frozen waitlist、capacity change、session cancellation、QR group。
-6. Violation / Penalty：60-day rolling window、14-day penalty、late cancel、no-show job、idempotent violation creation。
+6. Violation / Penalty：固定雙月週期、週期結束前的 Penalty、late cancel、no-show job、idempotent violation creation。
 7. Wallet / Check-in：immutable ledger、wallet/reservation locks、Token insufficient => full cash、partial group check-in、idempotent payment/check-in。
 8. Notification / Email：in-app recipients、outbox、Cloud Tasks-compatible delivery claim/retry、Gmail SMTP App Password adapter。
 9. Competition / Admin / Audit：published external registration links、role grants、admin actions and before/after audit。
