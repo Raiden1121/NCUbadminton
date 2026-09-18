@@ -3,6 +3,7 @@ node_modules
 **/dist
 .git
 .env
+gha-creds-*.json
 .DS_Store
 frontend/front.html
 email.md

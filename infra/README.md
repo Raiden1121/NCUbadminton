@@ -1,54 +1,240 @@
-# GCP foundation
+# GCP foundation and deployment
 
-`infra/` contains the Pulumi Python foundation for the modular monolith. It provisions the low-idle-cost building blocks only:
+`infra/` contains the Pulumi Python infrastructure for the production-shaped
+deployment. It keeps infrastructure provisioning separate from application
+deployment:
 
-- Firebase Hosting site
-- Cloud Run API service with scale-to-zero
-- private Cloud Run jobs service using the same image with `SERVICE_MODE=jobs`
-- Cloud SQL PostgreSQL 16 with backups, point-in-time recovery and a Cloud SQL Auth Proxy sidecar for Cloud Run
+- Firebase Hosting for the React frontend and `/api/**` rewrite
+- Cloud Run API service and a separate private jobs service
+- Cloud SQL PostgreSQL 16 with a Cloud SQL Auth Proxy sidecar
 - private/versioned Cloud Storage upload bucket
 - Artifact Registry Docker repository
-- Secret Manager resources, Cloud Run secret-backed environment variables and runtime IAM
+- Secret Manager containers and runtime IAM
 - Cloud Tasks email queue
-- Cloud Scheduler no-show and expired-session/competition cleanup triggers targeting the private jobs service
+- Cloud Scheduler jobs for no-show, cleanup and email background work
 - Cloud Monitoring 5xx alert
 
-No stack is selected, previewed, or deployed by repository scripts. Before a first deploy:
+The stack has two modes:
+
+- `deployServices=false`: creates foundation resources, including the Firebase
+  Hosting site, but does not create Cloud Run revisions or Scheduler jobs. Use
+  this explicitly for the first `pulumi up`.
+- `deployServices=true` (or an unset value for backwards compatibility):
+  requires the API image and runtime configuration, then creates the API/jobs
+  services and Scheduler targets.
+
+This split is intentional. Firebase Hosting does not have to be created
+manually, and Pulumi can create the first Firebase site before the CI/CD
+workflow tries to deploy frontend assets.
+
+## 1. Select the Pulumi stack
+
+Run these commands from the repository root after the Pulumi CLI and Python
+dependencies have been installed:
 
 ```bash
 cd infra
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-pulumi stack init dev
-pulumi config set gcp:project YOUR_PROJECT_ID
-pulumi config set gcpProject YOUR_PROJECT_ID
+source .venv/bin/activate
+pulumi stack select prod
+pulumi config set gcp:project ncu-mis-badminton
+pulumi config set gcpProject ncu-mis-badminton
 pulumi config set gcpRegion asia-east1
-pulumi config set firebaseSiteId YOUR_FIREBASE_SITE_ID
-pulumi config set apiImage asia-east1-docker.pkg.dev/YOUR_PROJECT/ncu-mis-badminton/api:TAG
-pulumi config set apiBaseUrl https://YOUR_API_HOST
-pulumi config set frontendUrl https://YOUR_FRONTEND_HOST
+pulumi config set firebaseSiteId ncu-mis-badminton
+pulumi config set deployServices false
+pulumi config set --secret dbPassword 'generate-and-store-a-strong-password'
+```
+
+`db-f1-micro` remains the low-cost default for development. Before production
+traffic, set an explicit production tier, for example:
+
+```bash
+pulumi config set sqlTier db-custom-2-4096
+```
+
+That changes capacity and cost, so choose the tier according to the expected
+traffic and budget.
+
+## 2. Create the foundation
+
+Preview first:
+
+```bash
+pulumi preview
+```
+
+Review that the preview includes Cloud SQL, Artifact Registry, Secret Manager,
+Storage, Cloud Tasks, Monitoring and a Firebase Hosting site, but no API/jobs
+Cloud Run services. Then apply it deliberately:
+
+```bash
+pulumi up
+```
+
+After the apply completes, confirm the site exists:
+
+```bash
+firebase hosting:sites:list --project ncu-mis-badminton
+pulumi stack output cloudSqlInstanceConnectionName
+pulumi stack output artifactRegistryRepository
+```
+
+Do not run `firebase hosting:sites:create` for this stack. Pulumi owns the site
+and a manually created site would need to be imported into the stack.
+
+## 3. Add Secret Manager versions
+
+Pulumi creates the secret containers but intentionally does not store secret
+values in the repository or in `Pulumi.*.yaml`. Add one version for each of
+these secrets before enabling Cloud Run:
+
+- `ncu-mis-badminton-session-token-pepper`
+- `ncu-mis-badminton-qr-token-pepper`
+- `ncu-mis-badminton-premium-code-pepper`
+- `ncu-mis-badminton-portal-client-secret`
+- `ncu-mis-badminton-database-url`
+- `ncu-mis-badminton-internal-job-token`
+- `ncu-mis-badminton-gmail-smtp-app-password`
+
+Use a password manager or a local generator for random peppers and the internal
+job token. Add values from a protected terminal, for example:
+
+```bash
+PROJECT_ID=ncu-mis-badminton
+printf '%s' 'VALUE_FROM_PASSWORD_MANAGER' | \
+  gcloud secrets versions add ncu-mis-badminton-session-token-pepper \
+  --data-file=- --project "$PROJECT_ID"
+```
+
+Repeat the command with the appropriate secret ID. Never put those values in
+GitHub variables, frontend `VITE_*` variables, Docker build arguments, or
+logs.
+
+`DATABASE_URL` must point to the Cloud SQL Auth Proxy inside Cloud Run, not to
+the local Docker port:
+
+```text
+postgresql://badminton:<url-encoded-db-password>@127.0.0.1:5432/badminton?schema=public
+```
+
+The Cloud Run sidecar connects to Cloud SQL using the runtime service account;
+the application container connects only to `127.0.0.1:5432`.
+
+## 4. Push the first image
+
+Cloud Run needs an image before the stack can be switched to
+`deployServices=true`. The first image can be pushed manually from a machine
+with Docker and Artifact Registry access:
+
+```bash
+cd ..
+gcloud auth configure-docker asia-east1-docker.pkg.dev --quiet
+docker build -f backend/Dockerfile \
+  -t asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api:bootstrap .
+docker push asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api:bootstrap
+```
+
+The normal workflow later builds and pushes immutable commit-SHA tags. The
+bootstrap tag only exists to let Pulumi create the initial Cloud Run services.
+
+## 5. Create the application services
+
+Set the runtime configuration on the `prod` stack. These are configuration
+values, not secret values; the corresponding secret values stay in Secret
+Manager:
+
+```bash
+cd infra
+pulumi config set deployServices true
+pulumi config set apiImage asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api:bootstrap
+pulumi config set apiBaseUrl https://ncu-mis-badminton.web.app
+pulumi config set frontendUrl https://ncu-mis-badminton.web.app
 pulumi config set portalClientId YOUR_NCU_PORTAL_CLIENT_ID
+pulumi config set portalRedirectUri https://ncu-mis-badminton.web.app/api/v1/auth/portal/callback
 pulumi config set gmailSmtpUser YOUR_GMAIL_ACCOUNT@gmail.com
 pulumi config set gmailSmtpHost smtp.gmail.com
 pulumi config set gmailSmtpPort 465
 pulumi config set emailFrom YOUR_GMAIL_ACCOUNT@gmail.com
 pulumi config set trustProxyHops 1
-pulumi config set --secret dbPassword 'use-a-password-manager-generated-value'
-pulumi config set --secret gmailSmtpAppPassword 'your-16-character-gmail-app-password'
-pulumi config set --secret internalJobToken 'use-a-long-random-scheduler-token'
+pulumi config set --secret internalJobToken 'use-the-same-value-added-to-Secret-Manager'
 pulumi preview
+pulumi up
 ```
 
-Cloud Run reads the following values from same-project Secret Manager secrets:
+The two Cloud Run services receive the same image with different
+`SERVICE_MODE` values:
 
-- `ncu-mis-badminton-database-url`
-- `ncu-mis-badminton-session-token-pepper`
-- `ncu-mis-badminton-qr-token-pepper`
-- `ncu-mis-badminton-premium-code-pepper`
-- `ncu-mis-badminton-portal-client-secret`
-- `ncu-mis-badminton-internal-job-token`
-- `ncu-mis-badminton-gmail-smtp-app-password`
+- `ncu-mis-badminton-api`: public ingress for Firebase Hosting rewrites,
+  `SERVICE_MODE=api`, `allUsers` invoker.
+- `ncu-mis-badminton-jobs`: internal ingress, `SERVICE_MODE=jobs`, Scheduler
+  service account only.
 
-Create a version for each secret through the approved deployment secret flow before the first Cloud Run revision becomes ready. The `DATABASE_URL` version should point Prisma at the proxy inside the service, for example `postgresql://badminton:<url-encoded-password>@127.0.0.1:5432/badminton?schema=public`. Keep values out of `Pulumi.*.yaml`, Docker build args, frontend variables and logs. Scheduler sends the shared token in `X-Internal-Job-Token`; its OIDC identity remains in `Authorization` and is enforced by Cloud Run IAM. Both values must be configured for the same deployment.
+Scheduler keeps Google OIDC in `Authorization` and sends the application token
+in `X-Internal-Job-Token`. Both checks are required by the jobs service.
 
-The public service keeps the Firebase Hosting rewrite and `allUsers` invoker. The jobs service is internal-only and grants `roles/run.invoker` only to the Scheduler service account; it is not a public frontend target.
+## 6. GitHub Actions CI/CD
+
+The repository has three separate workflows:
+
+- `validate.yml`: tests, typecheck, build, audit and Docker build on pushes/PRs.
+- `deploy.yml`: manually deploys an image tag to both Cloud Run services, then
+  builds and deploys Firebase Hosting, followed by a health-check rewrite.
+- `migrate-production.yml`: manual, confirmation-gated Prisma migration through
+  a temporary Cloud SQL Auth Proxy connection.
+
+Use GitHub Actions Workload Identity Federation. Do not create or commit a
+service-account JSON key.
+
+Create a GitHub `production` environment and add these environment variables:
+
+```text
+GCP_PROJECT_ID=ncu-mis-badminton
+GCP_REGION=asia-east1
+GAR_REPOSITORY=ncu-mis-badminton
+FIREBASE_SITE_ID=ncu-mis-badminton
+FRONTEND_URL=https://ncu-mis-badminton.web.app
+GCP_WORKLOAD_IDENTITY_PROVIDER=projects/209146958747/locations/global/workloadIdentityPools/github-actions/providers/github
+GCP_DEPLOY_SERVICE_ACCOUNT=the-deploy-service-account-email
+CLOUD_SQL_CONNECTION_NAME=the-value-from-pulumi-stack-output
+GCP_MIGRATION_SERVICE_ACCOUNT=the-migration-service-account-email
+```
+
+The deploy service account needs only the permissions required to push to
+Artifact Registry, deploy Cloud Run and deploy Firebase Hosting. The migration
+service account should separately receive:
+
+- `roles/cloudsql.client` on the project
+- `roles/secretmanager.secretAccessor` on
+  `ncu-mis-badminton-database-url`
+- Workload Identity User access from the GitHub Actions principal
+
+Before using the migration workflow, back up the affected production tables,
+especially `public."Penalty"`, and review the pending migration list. Trigger it
+manually with the input `MIGRATE`; it will refuse any other confirmation text.
+
+The deploy workflow uses the immutable image tag supplied in its manual input.
+Use the Git commit SHA as the tag, and deploy only after `validate.yml` passes.
+The GitHub `production` environment can require an approval before either
+deployment job runs.
+
+## 7. Production smoke checks
+
+After the first deployment, verify the public path rather than only the direct
+Cloud Run URL:
+
+```bash
+curl --fail https://ncu-mis-badminton.web.app/api/v1/healthz
+```
+
+Then verify:
+
+- Portal callback URI exactly matches the registered Portal client URI.
+- A normal login works through the Firebase URL.
+- API service is reachable through Firebase Hosting, while jobs service is not
+  a frontend target.
+- Cloud Scheduler jobs complete without 401/403.
+- Secret-backed environment variables are present on the active Cloud Run
+  revisions.
+- Cloud SQL backups and point-in-time recovery are enabled.
+
+The repository does not automatically run `pulumi up`, add/commit/push Git
+changes, or modify production data.

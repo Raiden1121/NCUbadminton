@@ -12,6 +12,7 @@ __pycache__/
 .venv/
 .pulumi/
 *.pyc
+gha-creds-*.json
 "*.local"
 
 process.md

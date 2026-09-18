@@ -1,0 +1,7 @@
+config:
+  gcp:project: ncu-mis-badminton
+  ncu-mis-badminton:gcpProject: ncu-mis-badminton
+  ncu-mis-badminton:firebaseSiteId: ncu-mis-badminton
+  ncu-mis-badminton:deployServices: "false"
+  ncu-mis-badminton:dbPassword:
+    secure: AAABAEB3fRHXrBfjSVv2Jy7SQu89E5sVn4OBaaqiv72hEJ6RT1KV/wRHEse7pMI=

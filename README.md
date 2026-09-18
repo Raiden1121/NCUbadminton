@@ -9,7 +9,8 @@ NCU MIS 羽球社的 GCP-native modular monolith：Portal 登入、會員資格�
 - `backend/packages/api-contract`：Zod response schemas 與 `/api/v1/openapi.json`。
 - `backend/packages/config`、`backend/packages/shared`：環境設定與跨 domain 常數。
 - `backend/prisma`：PostgreSQL schema 與 migration。
-- `infra`：Pulumi Python GCP foundation；不含自動部署或 secret value。
+- `infra`：Pulumi Python GCP foundation；基礎資源與 Cloud Run 應用服務分兩階段建立。
+- `.github/workflows`：CI 驗證、Cloud Run/Firebase 部署與手動確認的 Prisma migration。
 
 ## GCP 部署架構
 
@@ -53,4 +54,4 @@ npm run typecheck
 npm run build
 ```
 
-部署前需另行完成 GCP project、Secret Manager versions、Portal production client、Firebase project 與 Cloud Run smoke checklist；本 repository 不會自動 `git add`、commit、push 或部署。
+部署與 GitHub Actions 設定請依 [infra/README.md](infra/README.md) 執行；它包含 Pulumi foundation/app 兩階段、Secret Manager、Workload Identity Federation、Cloud SQL migration 與 smoke checklist。本 repository 不會自動 `git add`、commit、push 或執行正式部署。

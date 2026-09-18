@@ -6,25 +6,54 @@ config = pulumi.Config()
 project_id = config.require("gcpProject")
 region = config.get("gcpRegion") or "asia-east1"
 firebase_site_id = config.get("firebaseSiteId") or "ncu-mis-badminton"
-api_image = config.require("apiImage")
-api_base_url = config.require("apiBaseUrl")
-frontend_url = config.require("frontendUrl")
-portal_redirect_uri = config.get("portalRedirectUri") or f"{api_base_url}/api/v1/auth/portal/callback"
-portal_client_id = config.require("portalClientId")
+deploy_services = config.get_bool("deployServices")
+if deploy_services is None:
+    # Preserve the original behavior for existing stacks that predate the
+    # foundation/app split. New stacks should set this explicitly to false
+    # for their first foundation-only apply.
+    deploy_services = True
+api_image = config.get("apiImage")
+api_base_url = config.get("apiBaseUrl")
+frontend_url = config.get("frontendUrl")
+portal_redirect_uri = config.get("portalRedirectUri") or (
+    f"{api_base_url}/api/v1/auth/portal/callback" if api_base_url else ""
+)
+portal_client_id = config.get("portalClientId")
 portal_auth_url = config.get("portalAuthUrl") or "https://portal.ncu.edu.tw/oauth2/authorization"
 portal_token_url = config.get("portalTokenUrl") or "https://portal.ncu.edu.tw/oauth2/token"
 portal_userinfo_url = config.get("portalUserinfoUrl") or "https://portal.ncu.edu.tw/apis/oauth/v1/info"
 portal_scopes = config.get("portalScopes") or "identifier chinese-name student-id academy-records faculty-records email"
 trust_proxy_hops = config.get("trustProxyHops") or "1"
-gmail_smtp_user = config.require("gmailSmtpUser")
+gmail_smtp_user = config.get("gmailSmtpUser")
 gmail_smtp_host = config.get("gmailSmtpHost") or "smtp.gmail.com"
 gmail_smtp_port = config.get_int("gmailSmtpPort") or 465
-email_from = config.require("emailFrom")
+email_from = config.get("emailFrom")
 sql_tier = config.get("sqlTier") or "db-f1-micro"
 db_name = config.get("dbName") or "badminton"
 db_user = config.get("dbUser") or "badminton"
 db_password = config.require_secret("dbPassword")
-internal_job_token = config.require_secret("internalJobToken")
+
+if deploy_services:
+    missing_runtime_config = [
+        name
+        for name, value in {
+            "apiImage": api_image,
+            "apiBaseUrl": api_base_url,
+            "frontendUrl": frontend_url,
+            "portalClientId": portal_client_id,
+            "gmailSmtpUser": gmail_smtp_user,
+            "emailFrom": email_from,
+        }.items()
+        if not value
+    ]
+    if missing_runtime_config:
+        raise ValueError(
+            "The following Pulumi config values are required when deployServices=true: "
+            + ", ".join(missing_runtime_config)
+        )
+    internal_job_token = config.require_secret("internalJobToken")
+else:
+    internal_job_token = None
 
 
 services = [
@@ -257,54 +286,75 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
     )
 
 
-api = create_cloud_run_service("api", "ncu-mis-badminton-api", "api", "INGRESS_TRAFFIC_ALL")
-jobs = create_cloud_run_service("jobs", "ncu-mis-badminton-jobs", "jobs", "INGRESS_TRAFFIC_INTERNAL_ONLY")
-gcp.cloudrunv2.ServiceIamMember(
-    "api-public-invoker",
-    project=project_id,
-    location=region,
-    name=api.name,
-    role="roles/run.invoker",
-    member="allUsers",
-)
-gcp.cloudrunv2.ServiceIamMember(
-    "jobs-scheduler-invoker",
-    project=project_id,
-    location=region,
-    name=jobs.name,
-    role="roles/run.invoker",
-    member=task_invoker.email.apply(lambda email: f"serviceAccount:{email}"),
-)
-
 firebase = gcp.firebase.HostingSite("hosting", project=project_id, site_id=firebase_site_id)
 
-no_show_job = gcp.cloudscheduler.Job(
-    "no-show-job",
-    project=project_id,
-    region=region,
-    schedule="*/5 * * * *",
-    time_zone="Asia/Taipei",
-    http_target=gcp.cloudscheduler.JobHttpTargetArgs(
-        uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/no-show"),
-        http_method="POST",
-        headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
-        oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
-    ),
-)
+api = None
+jobs = None
+no_show_job = None
+cleanup_job = None
+email_job = None
 
-cleanup_job = gcp.cloudscheduler.Job(
-    "cleanup-job",
-    project=project_id,
-    region=region,
-    schedule="*/10 * * * *",
-    time_zone="Asia/Taipei",
-    http_target=gcp.cloudscheduler.JobHttpTargetArgs(
-        uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/cleanup"),
-        http_method="POST",
-        headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
-        oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
-    ),
-)
+if deploy_services:
+    api = create_cloud_run_service("api", "ncu-mis-badminton-api", "api", "INGRESS_TRAFFIC_ALL")
+    jobs = create_cloud_run_service("jobs", "ncu-mis-badminton-jobs", "jobs", "INGRESS_TRAFFIC_INTERNAL_ONLY")
+    gcp.cloudrunv2.ServiceIamMember(
+        "api-public-invoker",
+        project=project_id,
+        location=region,
+        name=api.name,
+        role="roles/run.invoker",
+        member="allUsers",
+    )
+    gcp.cloudrunv2.ServiceIamMember(
+        "jobs-scheduler-invoker",
+        project=project_id,
+        location=region,
+        name=jobs.name,
+        role="roles/run.invoker",
+        member=task_invoker.email.apply(lambda email: f"serviceAccount:{email}"),
+    )
+
+    no_show_job = gcp.cloudscheduler.Job(
+        "no-show-job",
+        project=project_id,
+        region=region,
+        schedule="*/5 * * * *",
+        time_zone="Asia/Taipei",
+        http_target=gcp.cloudscheduler.JobHttpTargetArgs(
+            uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/no-show"),
+            http_method="POST",
+            headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
+            oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
+        ),
+    )
+
+    cleanup_job = gcp.cloudscheduler.Job(
+        "cleanup-job",
+        project=project_id,
+        region=region,
+        schedule="*/10 * * * *",
+        time_zone="Asia/Taipei",
+        http_target=gcp.cloudscheduler.JobHttpTargetArgs(
+            uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/cleanup"),
+            http_method="POST",
+            headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
+            oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
+        ),
+    )
+
+    email_job = gcp.cloudscheduler.Job(
+        "email-job",
+        project=project_id,
+        region=region,
+        schedule="* * * * *",
+        time_zone="Asia/Taipei",
+        http_target=gcp.cloudscheduler.JobHttpTargetArgs(
+            uri=jobs.uri.apply(lambda uri: f"{uri}/internal/jobs/email"),
+            http_method="POST",
+            headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
+            oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
+        ),
+    )
 
 error_alert = gcp.monitoring.AlertPolicy(
     "api-5xx-alert",
@@ -330,13 +380,15 @@ error_alert = gcp.monitoring.AlertPolicy(
     ],
 )
 
-pulumi.export("apiUrl", api.uri)
-pulumi.export("jobsUrl", jobs.uri)
 pulumi.export("firebaseHostingSite", firebase.site_id)
 pulumi.export("artifactRegistryRepository", repository.name)
 pulumi.export("cloudSqlInstanceConnectionName", database.connection_name)
 pulumi.export("uploadsBucket", uploads.name)
 pulumi.export("notificationQueue", tasks.name)
-pulumi.export("noShowJob", no_show_job.name)
-pulumi.export("cleanupJob", cleanup_job.name)
 pulumi.export("enabledServices", [service.service for service in enabled_services])
+if deploy_services:
+    pulumi.export("apiUrl", api.uri)
+    pulumi.export("jobsUrl", jobs.uri)
+    pulumi.export("noShowJob", no_show_job.name)
+    pulumi.export("cleanupJob", cleanup_job.name)
+    pulumi.export("emailJob", email_job.name)

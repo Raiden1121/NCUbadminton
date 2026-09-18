@@ -2,6 +2,9 @@ config:
   ncu-mis-badminton:gcpProject: your-gcp-project
   ncu-mis-badminton:gcpRegion: asia-east1
   ncu-mis-badminton:firebaseSiteId: ncu-mis-badminton-dev
+  # Start with false to create foundation resources and the Firebase site.
+  # Switch to true only after the image and runtime secrets are ready.
+  ncu-mis-badminton:deployServices: false
   ncu-mis-badminton:apiImage: asia-east1-docker.pkg.dev/your-gcp-project/ncu-mis-badminton/api:dev
   ncu-mis-badminton:apiBaseUrl: https://api.example.com
   ncu-mis-badminton:frontendUrl: https://badminton.example.com

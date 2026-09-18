@@ -12,8 +12,13 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy-api:
+    environment: production
     runs-on: ubuntu-latest
     env:
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -33,11 +38,12 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
-      - uses: google-github-actions/auth@v2
+      - uses: google-github-actions/auth@v3
         with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@v3
       - run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
       - run: docker build -f backend/Dockerfile -t "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" .
       - run: test "$(docker run --rm --entrypoint id "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" -u)" != "0"
@@ -47,7 +53,12 @@ jobs:
 
   deploy-web:
     needs: deploy-api
+    environment: production
     runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      FIREBASE_SITE_ID: ${{ vars.FIREBASE_SITE_ID }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -56,4 +67,24 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build --workspace frontend
-      - run: npx firebase-tools deploy --only hosting --project "${{ vars.GCP_PROJECT_ID }}"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Verify Firebase Hosting site
+        run: |
+          test -n "${FIREBASE_SITE_ID}"
+          npx --yes firebase-tools@14.2.2 hosting:sites:get "${FIREBASE_SITE_ID}" --project "${PROJECT_ID}"
+      - name: Deploy Firebase Hosting
+        run: |
+          npx --yes firebase-tools@14.2.2 deploy \
+            --only hosting \
+            --project "${PROJECT_ID}" \
+            --non-interactive \
+            --message "${GITHUB_SHA}"
+      - name: Smoke test Firebase rewrite
+        run: |
+          test -n "${FRONTEND_URL}"
+          curl --fail --silent --show-error "${FRONTEND_URL%/}/api/v1/healthz"
