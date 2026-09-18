@@ -11,6 +11,14 @@ NCU MIS 羽球社的 GCP-native modular monolith：Portal 登入、會員資格�
 - `backend/prisma`：PostgreSQL schema 與 migration。
 - `infra`：Pulumi Python GCP foundation；不含自動部署或 secret value。
 
+## GCP 部署架構
+
+- Firebase Hosting 提供前端，並將 `/api/**` rewrite 到公開的 `ncu-mis-badminton-api` Cloud Run service。
+- `ncu-mis-badminton-api` 與 `ncu-mis-badminton-jobs` 使用同一個 container image；前者設定 `SERVICE_MODE=api`，後者設定 `SERVICE_MODE=jobs`。
+- API service 提供會員與管理員 API；jobs service 僅提供 Cloud Scheduler 使用的背景工作路由，採 internal ingress，不作為前端公開入口。
+- Cloud SQL PostgreSQL 儲存正式資料，Cloud Run 透過 Cloud SQL Auth Proxy sidecar 連線；附件使用受權限控管的 Cloud Storage bucket。
+- Cloud Scheduler 透過 OIDC `Authorization` 與 `X-Internal-Job-Token` 呼叫 jobs service。完整資源與 Secret Manager 設定請看 [infra/README.md](infra/README.md)。
+
 頂層目錄固定分為：
 
 ```text

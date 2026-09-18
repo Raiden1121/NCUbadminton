@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { openApiDocument } from "@ncu-mis-badminton/api-contract";
 import { buildApp } from "../../src/app.js";
@@ -24,7 +24,12 @@ const config = {
 };
 
 function sourceRouteInventory(): Set<string> {
-  const source = readFileSync(new URL("../../src/app.ts", import.meta.url), "utf8");
+  const appSource = readFileSync(new URL("../../src/app.ts", import.meta.url), "utf8");
+  const routeDirectory = new URL("../../src/routes/", import.meta.url);
+  const routeSources = existsSync(routeDirectory)
+    ? readdirSync(routeDirectory).filter((fileName) => fileName.endsWith(".ts")).map((fileName) => readFileSync(new URL(fileName, routeDirectory), "utf8"))
+    : [];
+  const source = [appSource, ...routeSources].join("\n");
   const routePattern = /app\.(get|post|patch|put|delete)\(\s*"([^"]+)"/g;
   const routes = new Set<string>();
   let match: RegExpExecArray | null;
@@ -76,5 +81,10 @@ describe("public OpenAPI route inventory", () => {
 
     expect(documentedRouteInventory()).toEqual(sourceRoutes);
     expect([...documentedRouteInventory()].some((route) => route.includes("/internal/jobs/"))).toBe(false);
+  });
+
+  it("keeps route registration out of the application bootstrap", () => {
+    const source = readFileSync(new URL("../../src/app.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/\bapp\.(get|post|patch|put|delete)\(/);
   });
 });

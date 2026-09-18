@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { lazy, Suspense } from "react";
 import type { MeResponse } from "@ncu-mis-badminton/api-contract";
 import { AppShell } from "./components/AppShell.js";
 import { logout } from "./lib/api-client.js";
@@ -10,13 +11,14 @@ import { ProfilePage } from "./pages/ProfilePage.js";
 import { ReservationsPage } from "./pages/ReservationsPage.js";
 import { WalletPage } from "./pages/WalletPage.js";
 import { NotificationsPage } from "./pages/NotificationsPage.js";
-import { AdminDashboardPage } from "./pages/AdminDashboardPage.js";
 import { CompetitionsPage } from "./pages/CompetitionsPage.js";
-import { AdminOperationsPage } from "./pages/AdminOperationsPage.js";
-import { AdminMembershipCodesPage } from "./pages/AdminMembershipCodesPage.js";
-import { CheckInPage } from "./pages/CheckInPage.js";
 import { isAdminRole } from "./lib/roles.js";
 import { getLandingPath } from "./lib/navigation.js";
+
+const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage.js").then(({ AdminDashboardPage }) => ({ default: AdminDashboardPage })));
+const AdminOperationsPage = lazy(() => import("./pages/AdminOperationsPage.js").then(({ AdminOperationsPage }) => ({ default: AdminOperationsPage })));
+const AdminMembershipCodesPage = lazy(() => import("./pages/AdminMembershipCodesPage.js").then(({ AdminMembershipCodesPage }) => ({ default: AdminMembershipCodesPage })));
+const CheckInPage = lazy(() => import("./pages/CheckInPage.js").then(({ CheckInPage }) => ({ default: CheckInPage })));
 
 function ProtectedLayout() {
   const meQuery = useCurrentUser();
@@ -63,7 +65,11 @@ function AdminOnlyLayout() {
 
   if (meQuery.isPending) return <LoadingScreen />;
   if (!meQuery.data || !isAdminRole(meQuery.data.role)) return <Navigate to="/" replace />;
-  return <Outlet />;
+  return (
+    <Suspense fallback={<LoadingScreen />}>
+      <Outlet />
+    </Suspense>
+  );
 }
 
 function RoleAwareLandingPage() {

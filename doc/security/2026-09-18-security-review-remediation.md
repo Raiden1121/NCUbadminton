@@ -1,5 +1,7 @@
 # Security Review Remediation Implementation Plan
 
+> This completed implementation plan is retained as the security remediation record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 修正 review 指出的 Cloud Run internal job 邊界、participant opaque identifier、Docker runtime 使用者與 API contract drift，同時維持現有會員與管理員 UI/UX。

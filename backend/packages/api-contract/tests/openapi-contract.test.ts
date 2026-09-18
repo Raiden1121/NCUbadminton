@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { openApiDocument } from "../src/openapi.js";
 
 describe("OpenAPI contract", () => {
@@ -66,8 +66,13 @@ describe("OpenAPI contract", () => {
     expect(schemas.AdminAuditLog.properties.before).toBeDefined();
   });
 
-  it("keeps the documented route inventory synchronized with app.ts", () => {
-    const source = readFileSync(new URL("../../../src/app.ts", import.meta.url), "utf8");
+  it("keeps the documented route inventory synchronized with the route modules", () => {
+    const appSource = readFileSync(new URL("../../../src/app.ts", import.meta.url), "utf8");
+    const routeDirectory = new URL("../../../src/routes/", import.meta.url);
+    const routeSources = existsSync(routeDirectory)
+      ? readdirSync(routeDirectory).filter((fileName) => fileName.endsWith(".ts")).map((fileName) => readFileSync(new URL(fileName, routeDirectory), "utf8"))
+      : [];
+    const source = [appSource, ...routeSources].join("\n");
     const routePattern = /app\.(get|post|patch|put|delete)\(\s*"([^"]+)"/g;
     const runtimeRoutes = new Set<string>();
     let match: RegExpExecArray | null;
