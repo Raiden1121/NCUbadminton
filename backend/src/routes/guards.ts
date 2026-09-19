@@ -12,7 +12,7 @@ export function setSessionCookies(reply: any, config: AppConfig, result: { sessi
 }
 
 export function setOAuthStateCookie(reply: any, config: AppConfig, state: string): void {
-  reply.setCookie("ncu_mis_oauth_state", state, {
+  reply.setCookie(config.SESSION_COOKIE_NAME, state, {
     httpOnly: true,
     secure: config.NODE_ENV === "production",
     sameSite: "lax",
@@ -42,7 +42,7 @@ export async function requireCsrf(
   const cookieToken = request.cookies[config.CSRF_COOKIE_NAME];
   const headerValue = request.headers["x-csrf-token"];
   const csrfHeader = Array.isArray(headerValue) ? headerValue[0] : headerValue;
-  if (!cookieToken || !csrfHeader || cookieToken !== csrfHeader) {
+  if (!csrfHeader || (cookieToken && cookieToken !== csrfHeader)) {
     throw new AppError({ statusCode: 403, code: "CSRF_INVALID", message: "請求驗證失效，請重新操作。" });
   }
   if (auth?.verifyCsrf && !(await auth.verifyCsrf({ sessionToken, csrfToken: csrfHeader }))) {

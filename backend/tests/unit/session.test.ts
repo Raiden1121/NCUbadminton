@@ -26,13 +26,13 @@ describe("session security primitives", () => {
     });
     expect(getSessionCookieOptions("production")).toMatchObject({
       httpOnly: true,
-      sameSite: "none",
+      sameSite: "lax",
       secure: true,
       path: "/",
     });
     expect(getCsrfCookieOptions("production")).toMatchObject({
       httpOnly: false,
-      sameSite: "none",
+      sameSite: "lax",
       secure: true,
       path: "/",
     });

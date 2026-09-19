@@ -254,6 +254,7 @@ def service_envs(service_mode: str):
         gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_PROJECT_ID", value=project_id),
         gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="GCP_REGION", value=region),
         gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="TRUST_PROXY_HOPS", value=trust_proxy_hops),
+        gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="SESSION_COOKIE_NAME", value="__session"),
         gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="FRONTEND_URL", value=frontend_url),
         gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_CLIENT_ID", value=portal_client_id),
         gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(name="PORTAL_AUTH_URL", value=portal_auth_url),

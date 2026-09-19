@@ -35,11 +35,11 @@ export function registerPublicRoutes({ app, config, auth }: RouteContext): void 
     const result = await auth.completePortalLogin({
       code: query.code,
       state: query.state,
-      stateCookie: request.cookies.ncu_mis_oauth_state,
+      stateCookie: request.cookies[config.SESSION_COOKIE_NAME],
       ...(userAgent ? { userAgent } : {}),
     });
-    setSessionCookies(reply, config, result);
     reply.clearCookie("ncu_mis_oauth_state", { path: "/" });
+    setSessionCookies(reply, config, result);
     return reply.redirect(result.redirectTo);
   });
 

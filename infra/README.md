@@ -4,9 +4,7 @@
 deployment. It keeps infrastructure provisioning separate from application
 deployment:
 
-- Firebase Hosting for the React frontend; the frontend calls the public Cloud
-  Run API directly so authentication cookies are preserved
-- A retained `/api/**` Firebase rewrite for health checks and compatibility
+- Firebase Hosting for the React frontend and the `/api/**` rewrite
 - Cloud Run API service and a separate private jobs service
 - Cloud SQL PostgreSQL 16 with a Cloud SQL Auth Proxy sidecar
 - private/versioned Cloud Storage upload bucket
@@ -28,6 +26,10 @@ The stack has two modes:
 This split is intentional. Firebase Hosting does not have to be created
 manually, and Pulumi can create the first Firebase site before the CI/CD
 workflow tries to deploy frontend assets.
+
+Production injects `SESSION_COOKIE_NAME=__session` into the API service. Firebase
+Hosting only forwards that specially named cookie through a Cloud Run rewrite;
+the application keeps CSRF validation in the request header and session store.
 
 ## 1. Select the Pulumi stack
 
@@ -204,10 +206,10 @@ Manager:
 cd infra
 pulumi config set deployServices true
 pulumi config set apiImage asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api:bootstrap
-pulumi config set apiBaseUrl https://ncu-mis-badminton-api-dvsaod6vrq-de.a.run.app
+pulumi config set apiBaseUrl https://ncu-mis-badminton.web.app
 pulumi config set frontendUrl https://ncu-mis-badminton.web.app
 pulumi config set portalClientId YOUR_NCU_PORTAL_CLIENT_ID
-pulumi config set portalRedirectUri https://ncu-mis-badminton-api-dvsaod6vrq-de.a.run.app/api/v1/auth/portal/callback
+pulumi config set portalRedirectUri https://ncu-mis-badminton.web.app/api/v1/auth/portal/callback
 pulumi config set gmailSmtpUser YOUR_GMAIL_ACCOUNT@gmail.com
 pulumi config set gmailSmtpHost smtp.gmail.com
 pulumi config set gmailSmtpPort 465
@@ -221,8 +223,8 @@ pulumi up
 The two Cloud Run services receive the same image with different
 `SERVICE_MODE` values:
 
-- `ncu-mis-badminton-api`: public ingress for browser API requests and the
-  retained Firebase Hosting rewrite, `SERVICE_MODE=api`, `allUsers` invoker.
+- `ncu-mis-badminton-api`: public ingress for Firebase Hosting rewrites,
+  `SERVICE_MODE=api`, `allUsers` invoker.
 - `ncu-mis-badminton-jobs`: internal ingress, `SERVICE_MODE=jobs`, Scheduler
   service account only.
 
@@ -235,7 +237,8 @@ The repository has three separate workflows:
 
 - `validate.yml`: tests, typecheck, build, audit and Docker build on pushes/PRs.
 - `deploy.yml`: manually deploys an image tag to both Cloud Run services, then
-  builds and deploys Firebase Hosting, followed by a health-check rewrite.
+  applies the Firebase callback and `__session` cookie settings, builds and
+  deploys Firebase Hosting, followed by a health-check rewrite.
 - `migrate-production.yml`: manual, confirmation-gated Prisma migration through
   a temporary Cloud SQL Auth Proxy connection.
 
@@ -250,7 +253,6 @@ GCP_REGION=asia-east1
 GAR_REPOSITORY=ncu-mis-badminton
 FIREBASE_SITE_ID=ncu-mis-badminton
 FRONTEND_URL=https://ncu-mis-badminton.web.app
-API_BASE_URL=https://ncu-mis-badminton-api-dvsaod6vrq-de.a.run.app
 GCP_WORKLOAD_IDENTITY_PROVIDER=projects/209146958747/locations/global/workloadIdentityPools/github-actions/providers/github
 GCP_DEPLOY_SERVICE_ACCOUNT=the-deploy-service-account-email
 CLOUD_SQL_CONNECTION_NAME=the-value-from-pulumi-stack-output
@@ -277,22 +279,19 @@ deployment job runs.
 
 ## 7. Production smoke checks
 
-After the first deployment, verify both the direct API origin and the Firebase
-frontend path:
+After the first deployment, verify the Firebase frontend path:
 
 ```bash
-curl --fail https://ncu-mis-badminton-api-dvsaod6vrq-de.a.run.app/api/v1/healthz
 curl --fail https://ncu-mis-badminton.web.app/api/v1/healthz
 ```
 
 Then verify:
 
-- Portal Single Sign-On and Return To Address both use the direct Cloud Run API
-  origin, and exactly match the registered Portal client URI.
-- A normal login started from the Firebase frontend redirects through the
-  direct API origin and returns to the Firebase frontend.
-- Browser API requests use `API_BASE_URL`; the Firebase rewrite remains a
-  compatibility and health-check path, while the jobs service is not a
+- Portal Single Sign-On and Return To Address both use the Firebase frontend
+  origin and exactly match the registered Portal client URI.
+- A normal login works through the Firebase frontend and returns to the
+  Firebase frontend.
+- Browser API requests use the Firebase rewrite; the jobs service is not a
   frontend target.
 - Cloud Scheduler jobs complete without 401/403.
 - Secret-backed environment variables are present on the active Cloud Run

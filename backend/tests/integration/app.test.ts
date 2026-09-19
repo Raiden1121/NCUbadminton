@@ -92,15 +92,34 @@ describe("API application", () => {
 
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe("https://portal.example/authorize?state=state-1");
-    expect(response.headers["set-cookie"]).toContain("ncu_mis_oauth_state=state-1");
+    expect(response.headers["set-cookie"]).toContain("ncu_mis_session=state-1");
+  });
+
+  it("uses the configured __session cookie for the Firebase OAuth state", async () => {
+    const firebaseConfig = { ...config, SESSION_COOKIE_NAME: "__session" };
+    app = await buildApp({ config: firebaseConfig, auth: createAuthApplication() });
+    const start = await app.inject({ method: "GET", url: "/api/v1/auth/portal" });
+
+    expect(start.headers["set-cookie"]).toContain("__session=state-1");
+
+    const callback = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/portal/callback?code=code-1&state=state-1",
+      headers: { cookie: "__session=state-1" },
+    });
+
+    expect(callback.statusCode).toBe(302);
+    expect(callback.headers["set-cookie"]).toEqual(
+      expect.arrayContaining([expect.stringContaining("__session=session-token")]),
+    );
   });
 
   it("sets the application cookies after a successful callback", async () => {
-    app = await buildApp({ config, auth: createAuthApplication() });
+      app = await buildApp({ config, auth: createAuthApplication() });
     const response = await app.inject({
       method: "GET",
       url: "/api/v1/auth/portal/callback?code=code-1&state=state-1",
-      headers: { cookie: "ncu_mis_oauth_state=state-1" },
+      headers: { cookie: "ncu_mis_session=state-1" },
     });
 
     expect(response.statusCode).toBe(302);
@@ -177,6 +196,22 @@ describe("API application", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ tier: "PREMIUM", expiresAt: "2026-10-15T00:00:00.000Z" });
+  });
+
+  it("accepts the verified CSRF header when Firebase strips the CSRF cookie", async () => {
+    app = await buildApp({ config, auth: createAuthApplication(), membership: createMembershipApplication() });
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/membership/premium-codes/redeem",
+      headers: {
+        cookie: "ncu_mis_session=session-token",
+        origin: config.FRONTEND_URL,
+        "x-csrf-token": "csrf-token",
+      },
+      payload: { code: "NCU-DEMO" },
+    });
+
+    expect(response.statusCode).toBe(200);
   });
 
   it("does not expose admin code APIs to a member", async () => {
