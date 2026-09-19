@@ -20,4 +20,4 @@ config:
   ncu-mis-badminton:gmailSmtpHost: smtp.gmail.com
   ncu-mis-badminton:gmailSmtpPort: "465"
   ncu-mis-badminton:emailFrom: 'ncumisbadminton@gmail.com'
-  ncu-mis-badminton:trustProxyHops: "1"
+  ncu-mis-badminton:trustProxyHops: "2"

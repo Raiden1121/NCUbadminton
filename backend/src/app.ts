@@ -34,10 +34,9 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
             method: request.method,
             url: request.url,
             hostname: request.hostname,
+            // request.ip, not the socket address: this is the value the rate
+            // limiter buckets on, so it is the one worth having in the logs.
             remoteAddress: request.ip,
-            // TEMPORARY: used to calibrate TRUST_PROXY_HOPS behind Firebase
-            // Hosting. Remove once the hop count is set -- it logs client IPs.
-            forwardedFor: request.headers["x-forwarded-for"],
           };
         },
       },
