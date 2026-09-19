@@ -127,6 +127,23 @@ describe("API application", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().id).toBe("user-1");
+    expect(response.headers["x-csrf-token"]).toBe("csrf-token");
+  });
+
+  it("exposes the CSRF response header to the frontend origin", async () => {
+    app = await buildApp({ config, auth: createAuthApplication() });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/me",
+      headers: {
+        origin: config.FRONTEND_URL,
+        cookie: "ncu_mis_session=session-token; ncu_mis_csrf=csrf-token",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["access-control-allow-origin"]).toBe(config.FRONTEND_URL);
+    expect(response.headers["access-control-expose-headers"]).toContain("X-CSRF-Token");
   });
 
   it("returns a structured 401 error without a session", async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createOpaqueToken,
   hashOpaqueToken,
+  getCsrfCookieOptions,
   getSessionCookieOptions,
 } from "../../src/modules/auth/domain/session.js";
 
@@ -25,7 +26,13 @@ describe("session security primitives", () => {
     });
     expect(getSessionCookieOptions("production")).toMatchObject({
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: "none",
+      secure: true,
+      path: "/",
+    });
+    expect(getCsrfCookieOptions("production")).toMatchObject({
+      httpOnly: false,
+      sameSite: "none",
       secure: true,
       path: "/",
     });

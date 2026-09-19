@@ -67,6 +67,25 @@ describe("web API client", () => {
     await expect(getMe("http://localhost:3000")).resolves.toBeNull();
   });
 
+  it("uses the CSRF token exposed by the API when the API is on another origin", async () => {
+    const fetcher = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(me), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-csrf-token": "api-csrf-token" },
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await getMe("https://api.example.com");
+    vi.stubGlobal("document", { cookie: "" });
+    await logout("https://api.example.com");
+
+    expect(fetcher).toHaveBeenLastCalledWith("https://api.example.com/api/v1/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": "api-csrf-token" },
+    });
+  });
+
   it("builds the Portal start URL without putting credentials in the browser", () => {
     expect(getPortalLoginUrl("http://localhost:3000")).toBe("http://localhost:3000/api/v1/auth/portal");
   });

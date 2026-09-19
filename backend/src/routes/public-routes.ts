@@ -48,6 +48,8 @@ export function registerPublicRoutes({ app, config, auth }: RouteContext): void 
     if (!token) throw authRequiredError();
     const user = await auth.getCurrentUser({ sessionToken: token });
     if (!user) throw authRequiredError();
+    const csrfToken = request.cookies[config.CSRF_COOKIE_NAME];
+    if (csrfToken) reply.header("X-CSRF-Token", csrfToken);
     return reply.send(user);
   });
 

@@ -22,7 +22,7 @@ export function getSessionCookieOptions(nodeEnv: string): SessionCookieOptions {
   return {
     httpOnly: true,
     secure: nodeEnv === "production",
-    sameSite: "lax",
+    sameSite: nodeEnv === "production" ? "none" : "lax",
     path: "/",
     maxAge: 24 * 60 * 60,
   };
@@ -32,7 +32,7 @@ export function getCsrfCookieOptions(nodeEnv: string): SessionCookieOptions {
   return {
     httpOnly: false,
     secure: nodeEnv === "production",
-    sameSite: "lax",
+    sameSite: nodeEnv === "production" ? "none" : "lax",
     path: "/",
     maxAge: 24 * 60 * 60,
   };

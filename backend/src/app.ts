@@ -35,7 +35,12 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
 
   await app.register(cookie);
   await app.register(helmet);
-  await app.register(cors, { origin: config.FRONTEND_URL, credentials: true });
+  await app.register(cors, {
+    origin: config.FRONTEND_URL,
+    credentials: true,
+    exposedHeaders: ["X-CSRF-Token"],
+    allowedHeaders: ["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
+  });
   await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
 
   app.setNotFoundHandler((request, reply) => reply.status(404).send({

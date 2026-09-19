@@ -75,9 +75,10 @@ function configuredBaseUrl(): string {
 }
 
 const csrfCookieName = "ncu_mis_csrf";
+let csrfTokenFromApi: string | undefined;
 
 function csrfHeaders(): HeadersInit {
-  const csrfToken = readCookie(csrfCookieName);
+  const csrfToken = readCookie(csrfCookieName) ?? csrfTokenFromApi;
   return csrfToken ? { "X-CSRF-Token": csrfToken } : {};
 }
 
@@ -100,9 +101,13 @@ export async function getMe(baseUrl = configuredBaseUrl()): Promise<MeResponse |
     credentials: "include",
   });
 
-  if (response.status === 401) return null;
+  if (response.status === 401) {
+    csrfTokenFromApi = undefined;
+    return null;
+  }
   if (!response.ok) throw await toApiError(response);
 
+  csrfTokenFromApi = response.headers.get("x-csrf-token") ?? undefined;
   return meResponseSchema.parse(await response.json());
 }
 
@@ -129,6 +134,7 @@ export async function logout(baseUrl = configuredBaseUrl()): Promise<void> {
   });
 
   if (!response.ok) throw await toApiError(response);
+  csrfTokenFromApi = undefined;
 }
 
 async function getJson<T>(url: string, schema: z.ZodType<T>): Promise<T> {
