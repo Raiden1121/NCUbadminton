@@ -24,6 +24,7 @@ jobs:
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       CONNECTION_NAME: ${{ vars.CLOUD_SQL_CONNECTION_NAME }}
       DATABASE_SECRET_NAME: ncu-mis-badminton-database-url
+
     steps:
       - name: Require explicit confirmation
         run: |
@@ -33,12 +34,16 @@ jobs:
           fi
 
       - uses: actions/checkout@v5
+
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
+
       - run: npm ci
+
       - run: npx prisma generate --schema backend/prisma/schema.prisma
+
       - id: auth
         uses: google-github-actions/auth@v3
         with:
@@ -46,44 +51,65 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_MIGRATION_SERVICE_ACCOUNT }}
           create_credentials_file: true
+
       - uses: google-github-actions/setup-gcloud@v3
+
       - name: Start Cloud SQL Auth Proxy
         run: |
           set -euo pipefail
+
           : "${PROJECT_ID:?GCP_PROJECT_ID is required}"
           : "${CONNECTION_NAME:?CLOUD_SQL_CONNECTION_NAME is required}"
           : "${GOOGLE_APPLICATION_CREDENTIALS:?Google credentials file is required}"
+
           docker run --detach \
             --name ncu-mis-badminton-cloud-sql-proxy \
+            --user "$(id -u):$(id -g)" \
             --publish 127.0.0.1:5432:5432 \
-            --volume "${GOOGLE_APPLICATION_CREDENTIALS}:/config/google/credentials.json:ro" \
-            --env GOOGLE_APPLICATION_CREDENTIALS=/config/google/credentials.json \
-            --env ACTIONS_ID_TOKEN_REQUEST_URL \
-            --env ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            --publish 127.0.0.1:9090:9090 \
+            --mount "type=bind,source=${GOOGLE_APPLICATION_CREDENTIALS},target=/config/google/credentials.json,readonly" \
             gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3 \
             --structured-logs \
+            --health-check \
+            --http-address 0.0.0.0 \
+            --http-port 9090 \
+            --credentials-file /config/google/credentials.json \
             --address 0.0.0.0 \
             --port 5432 \
             "${CONNECTION_NAME}"
 
-          for attempt in $(seq 1 30); do
-            if nc -z 127.0.0.1 5432; then
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent \
+              http://127.0.0.1:9090/readiness >/dev/null 2>&1; then
+              echo "Cloud SQL Auth Proxy is ready."
               exit 0
             fi
             sleep 2
           done
 
-          docker logs ncu-mis-badminton-cloud-sql-proxy
+          echo "Cloud SQL Auth Proxy did not become ready."
+
+          docker inspect \
+            --format='status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' \
+            ncu-mis-badminton-cloud-sql-proxy || true
+
+          docker logs ncu-mis-badminton-cloud-sql-proxy || true
           exit 1
+
       - name: Apply Prisma migrations
         run: |
           set -euo pipefail
+
           DATABASE_URL="$(gcloud secrets versions access latest \
             --secret="${DATABASE_SECRET_NAME}" \
             --project="${PROJECT_ID}")"
+
           export DATABASE_URL
           npm --workspace backend run db:deploy
           unset DATABASE_URL
+
       - name: Stop Cloud SQL Auth Proxy
         if: always()
-        run: docker rm --force ncu-mis-badminton-cloud-sql-proxy 2>/dev/null || true
+        run: |
+          docker logs ncu-mis-badminton-cloud-sql-proxy 2>&1 || true
+          docker rm --force ncu-mis-badminton-cloud-sql-proxy 2>/dev/null || true

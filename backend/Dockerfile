@@ -13,7 +13,10 @@ RUN npm ci
 
 COPY backend backend
 RUN npx prisma generate --schema backend/prisma/schema.prisma
-RUN npm --workspace backend run build
+RUN npm --workspace @ncu-mis-badminton/api-contract run build \
+  && npm --workspace @ncu-mis-badminton/config run build \
+  && npm --workspace @ncu-mis-badminton/shared run build \
+  && npm --workspace backend run build
 
 FROM build AS runtime-deps
 RUN npm prune --omit=dev
@@ -32,4 +35,6 @@ COPY --from=build /workspace/backend/prisma backend/prisma
 COPY --from=build /workspace/backend/packages backend/packages
 USER node
 EXPOSE 3000
-CMD ["node", "backend/dist/server.js"]
+# tsc runs with rootDir "." and compiles src/, scripts/ and tests/, so the
+# emitted entrypoint keeps its src/ prefix: backend/dist/src/server.js.
+CMD ["node", "backend/dist/src/server.js"]

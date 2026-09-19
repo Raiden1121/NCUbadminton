@@ -44,10 +44,13 @@ pulumi config set deployServices false
 pulumi config set --secret dbPassword 'generate-and-store-a-strong-password'
 ```
 
-`db-f1-micro` remains the low-cost default for development. Before production
-traffic, set an explicit production tier, for example:
+`db-f1-micro` remains the low-cost default for development. PostgreSQL 16
+defaults to Cloud SQL Enterprise Plus unless an edition is specified, while
+`db-custom-*` tiers belong to Cloud SQL Enterprise. This stack explicitly
+defaults to `ENTERPRISE` so the following production tier is valid:
 
 ```bash
+pulumi config set sqlEdition ENTERPRISE
 pulumi config set sqlTier db-custom-2-4096
 ```
 
@@ -68,6 +71,34 @@ Cloud Run services. Then apply it deliberately:
 
 ```bash
 pulumi up
+```
+
+On a new GCP project, service activation can take a few minutes to propagate.
+If the first update reports `SERVICE_DISABLED`, wait for the API enablement to
+finish and run `pulumi up` again; Pulumi keeps resources that were already
+created and retries the failed resources. The Pulumi program also declares an
+explicit dependency on the API-activation resources to avoid racing them.
+
+The identity used by Pulumi must be able to create a Firebase Hosting site.
+At minimum, grant that identity `roles/firebasehosting.admin` on the project
+before the first apply.
+
+The stack also registers the GCP project with Firebase (`gcp.firebase.Project`,
+the `addFirebase` call) before creating the Hosting site. Enabling
+`firebase.googleapis.com` alone is not sufficient: on a project that has never
+been added to Firebase, creating a Hosting site fails with a misleading
+`403 The caller does not have permission`. Registering the project requires
+`roles/firebase.admin` (or `roles/owner`) in addition to the Hosting role, and
+is irreversible -- Firebase cannot later be removed from the project.
+
+If the project was already added to Firebase through the console, Firebase may
+have provisioned the default Hosting site (site ID equal to the project ID)
+automatically. In that case import it instead of creating it:
+
+```bash
+firebase hosting:sites:list --project ncu-mis-badminton
+pulumi import gcp:firebase/hostingSite:HostingSite hosting \
+  projects/ncu-mis-badminton/sites/ncu-mis-badminton
 ```
 
 After the apply completes, confirm the site exists:
@@ -128,13 +159,38 @@ with Docker and Artifact Registry access:
 ```bash
 cd ..
 gcloud auth configure-docker asia-east1-docker.pkg.dev --quiet
-docker build -f backend/Dockerfile \
+docker build --platform linux/amd64 --provenance=false -f backend/Dockerfile \
   -t asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api:bootstrap .
 docker push asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api:bootstrap
 ```
 
+`--platform linux/amd64` is required. Cloud Run only runs amd64/linux images,
+so a build on an Apple Silicon machine without this flag produces an arm64-only
+image and Cloud Run rejects it with "Container manifest type
+'application/vnd.oci.image.index.v1+json' must support amd64/linux".
+`--provenance=false` keeps buildx from wrapping the single image in an index
+with an extra attestation manifest.
+
 The normal workflow later builds and pushes immutable commit-SHA tags. The
 bootstrap tag only exists to let Pulumi create the initial Cloud Run services.
+
+Set `apiImage` to the image **digest**, not to the `:bootstrap` tag:
+
+```bash
+pulumi config set apiImage \
+  asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api@sha256:<digest>
+```
+
+Cloud Run only rolls a new revision when the service template changes. Because
+`:bootstrap` is a mutable tag, re-pushing it leaves the Pulumi config string
+identical, so Pulumi reports no diff on the image field, no revision is created,
+and the update fails by re-reporting the previous broken revision's status. A
+four-second `pulumi up` that fails on an unchanged revision name is the symptom.
+Pinning the digest makes each rebuild a real change. Read the digest back with:
+
+```bash
+docker manifest inspect -v <image>:bootstrap | grep -m1 digest
+```
 
 ## 5. Create the application services
 

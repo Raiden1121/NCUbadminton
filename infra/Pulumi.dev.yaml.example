@@ -15,6 +15,9 @@ config:
   ncu-mis-badminton:gmailSmtpPort: 465
   ncu-mis-badminton:emailFrom: your-gmail-account@gmail.com
   ncu-mis-badminton:sqlTier: db-f1-micro
+  # PostgreSQL 16 defaults to Enterprise Plus in Cloud SQL. Explicitly use
+  # Enterprise when selecting db-f1-micro or a db-custom-* tier.
+  ncu-mis-badminton:sqlEdition: ENTERPRISE
   ncu-mis-badminton:dbName: badminton
   ncu-mis-badminton:dbUser: badminton
   ncu-mis-badminton:dbPassword:

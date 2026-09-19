@@ -29,6 +29,7 @@ gmail_smtp_host = config.get("gmailSmtpHost") or "smtp.gmail.com"
 gmail_smtp_port = config.get_int("gmailSmtpPort") or 465
 email_from = config.get("emailFrom")
 sql_tier = config.get("sqlTier") or "db-f1-micro"
+sql_edition = config.get("sqlEdition") or "ENTERPRISE"
 db_name = config.get("dbName") or "badminton"
 db_user = config.get("dbUser") or "badminton"
 db_password = config.require_secret("dbPassword")
@@ -80,17 +81,24 @@ enabled_services = [
 ]
 
 
+def foundation_options(*dependencies):
+    """Wait for Google API activation before creating dependent resources."""
+    return pulumi.ResourceOptions(depends_on=[*enabled_services, *dependencies])
+
+
 runtime = gcp.serviceaccount.Account(
     "api-runtime",
     account_id="ncu-mis-badminton-api",
     display_name="NCU MIS Badminton Cloud Run runtime",
     project=project_id,
+    opts=foundation_options(),
 )
 task_invoker = gcp.serviceaccount.Account(
     "task-invoker",
     account_id="ncu-mis-badminton-tasks",
     display_name="NCU MIS Badminton scheduled task invoker",
     project=project_id,
+    opts=foundation_options(),
 )
 
 repository = gcp.artifactregistry.Repository(
@@ -100,6 +108,7 @@ repository = gcp.artifactregistry.Repository(
     repository_id="ncu-mis-badminton",
     description="Container images for the NCU MIS Badminton API",
     format="DOCKER",
+    opts=foundation_options(),
 )
 
 uploads = gcp.storage.Bucket(
@@ -116,6 +125,7 @@ uploads = gcp.storage.Bucket(
             condition=gcp.storage.BucketLifecycleRuleConditionArgs(age=365),
         )
     ],
+    opts=foundation_options(),
 )
 
 database = gcp.sql.DatabaseInstance(
@@ -126,6 +136,7 @@ database = gcp.sql.DatabaseInstance(
     deletion_protection=True,
     settings=gcp.sql.DatabaseInstanceSettingsArgs(
         tier=sql_tier,
+        edition=sql_edition,
         availability_type="ZONAL",
         disk_type="PD_SSD",
         disk_autoresize=True,
@@ -139,16 +150,31 @@ database = gcp.sql.DatabaseInstance(
             ipv4_enabled=True,
         ),
     ),
+    opts=foundation_options(),
 )
-database_schema = gcp.sql.Database("database", project=project_id, instance=database.name, name=db_name)
-database_user = gcp.sql.User("database-user", project=project_id, instance=database.name, name=db_user, password=db_password)
+database_schema = gcp.sql.Database(
+    "database",
+    project=project_id,
+    instance=database.name,
+    name=db_name,
+    opts=foundation_options(database),
+)
+database_user = gcp.sql.User(
+    "database-user",
+    project=project_id,
+    instance=database.name,
+    name=db_user,
+    password=db_password,
+    opts=foundation_options(database),
+)
 
 def create_secret(resource_name: str, secret_id: str):
     return gcp.secretmanager.Secret(
         resource_name,
         project=project_id,
         secret_id=secret_id,
-        replication=gcp.secretmanager.SecretReplicationArgs(automatic=gcp.secretmanager.SecretReplicationAutomaticArgs()),
+        replication=gcp.secretmanager.SecretReplicationArgs(auto=gcp.secretmanager.SecretReplicationAutoArgs()),
+        opts=foundation_options(),
     )
 
 
@@ -176,6 +202,7 @@ for index, secret in enumerate(managed_secrets):
         secret_id=secret.secret_id,
         role="roles/secretmanager.secretAccessor",
         member=runtime.email.apply(lambda email: f"serviceAccount:{email}"),
+        opts=foundation_options(runtime, secret),
     )
 
 gcp.projects.IAMMember(
@@ -183,12 +210,14 @@ gcp.projects.IAMMember(
     project=project_id,
     role="roles/cloudsql.client",
     member=runtime.email.apply(lambda email: f"serviceAccount:{email}"),
+    opts=foundation_options(runtime),
 )
 gcp.storage.BucketIAMMember(
     "runtime-upload-writer",
     bucket=uploads.name,
     role="roles/storage.objectAdmin",
     member=runtime.email.apply(lambda email: f"serviceAccount:{email}"),
+    opts=foundation_options(runtime, uploads),
 )
 
 tasks = gcp.cloudtasks.Queue(
@@ -203,6 +232,7 @@ tasks = gcp.cloudtasks.Queue(
         max_retry_duration="86400s",
         max_doublings=4,
     ),
+    opts=foundation_options(),
 )
 
 
@@ -259,7 +289,7 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
             containers=[
                 gcp.cloudrunv2.ServiceTemplateContainerArgs(
                     image=api_image,
-                    ports=[gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(container_port=3000)],
+                    ports=gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(container_port=3000),
                     resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
                         limits={"cpu": "1", "memory": "512Mi"},
                         startup_cpu_boost=True,
@@ -283,10 +313,27 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
                 ),
             ],
         ),
+        opts=foundation_options(runtime, database, *managed_secrets),
     )
 
 
-firebase = gcp.firebase.HostingSite("hosting", project=project_id, site_id=firebase_site_id)
+# Enabling the Firebase APIs is not enough: the GCP project must also be
+# registered with Firebase (the addFirebase call) before any Firebase resource
+# can be created. Without this, creating a Hosting site fails with a misleading
+# "403 The caller does not have permission". This is a one-way door -- Firebase
+# cannot be removed from a project -- so destroying the stack leaves it in place.
+firebase_project = gcp.firebase.Project(
+    "firebase",
+    project=project_id,
+    opts=foundation_options(),
+)
+
+firebase = gcp.firebase.HostingSite(
+    "hosting",
+    project=project_id,
+    site_id=firebase_site_id,
+    opts=foundation_options(firebase_project),
+)
 
 api = None
 jobs = None
@@ -304,6 +351,7 @@ if deploy_services:
         name=api.name,
         role="roles/run.invoker",
         member="allUsers",
+        opts=foundation_options(api),
     )
     gcp.cloudrunv2.ServiceIamMember(
         "jobs-scheduler-invoker",
@@ -312,6 +360,7 @@ if deploy_services:
         name=jobs.name,
         role="roles/run.invoker",
         member=task_invoker.email.apply(lambda email: f"serviceAccount:{email}"),
+        opts=foundation_options(jobs, task_invoker),
     )
 
     no_show_job = gcp.cloudscheduler.Job(
@@ -326,6 +375,7 @@ if deploy_services:
             headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
             oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
         ),
+        opts=foundation_options(jobs, task_invoker, internal_job_secret),
     )
 
     cleanup_job = gcp.cloudscheduler.Job(
@@ -340,6 +390,7 @@ if deploy_services:
             headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
             oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
         ),
+        opts=foundation_options(jobs, task_invoker, internal_job_secret),
     )
 
     email_job = gcp.cloudscheduler.Job(
@@ -354,6 +405,7 @@ if deploy_services:
             headers=internal_job_token.apply(lambda token: {"x-internal-job-token": token}),
             oidc_token=gcp.cloudscheduler.JobHttpTargetOidcTokenArgs(service_account_email=task_invoker.email),
         ),
+        opts=foundation_options(jobs, task_invoker, internal_job_secret),
     )
 
 error_alert = gcp.monitoring.AlertPolicy(
@@ -378,6 +430,7 @@ error_alert = gcp.monitoring.AlertPolicy(
             ),
         )
     ],
+    opts=foundation_options(),
 )
 
 pulumi.export("firebaseHostingSite", firebase.site_id)

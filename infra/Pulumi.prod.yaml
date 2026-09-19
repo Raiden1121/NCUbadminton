@@ -2,6 +2,22 @@ config:
   gcp:project: ncu-mis-badminton
   ncu-mis-badminton:gcpProject: ncu-mis-badminton
   ncu-mis-badminton:firebaseSiteId: ncu-mis-badminton
-  ncu-mis-badminton:deployServices: "false"
+  ncu-mis-badminton:deployServices: "true"
   ncu-mis-badminton:dbPassword:
-    secure: AAABAEB3fRHXrBfjSVv2Jy7SQu89E5sVn4OBaaqiv72hEJ6RT1KV/wRHEse7pMI=
+    secure: AAABAIh9ySwHgvhz9dEsv9m/lWvqrUcsohFLxSoPx2xpvWPQfUuNVcmcKC9jvso=
+  ncu-mis-badminton:sqlTier: db-custom-2-4096
+  ncu-mis-badminton:sqlEdition: ENTERPRISE
+  gcp:userProjectOverride: "true"
+  gcp:billingProject: ncu-mis-badminton
+  ncu-mis-badminton:internalJobToken:
+    secure: AAABAC9zqKk2eSWHZdIaM+Nr2kLPB8df+kAeh8PrC/yfI+dTjBnx/1klCeyghvEiPEvwXMo/aJdQ85D9LOGewIL2vzziujxOw+OWM0JlOGkFkXhe7ljiYg6QldI1tp3G
+  ncu-mis-badminton:apiImage: asia-east1-docker.pkg.dev/ncu-mis-badminton/ncu-mis-badminton/api@sha256:1a577f0d6146735278d8690129926cbfda3716143e35560eea06de5750bfe180
+  ncu-mis-badminton:apiBaseUrl: https://ncu-mis-badminton.web.app
+  ncu-mis-badminton:frontendUrl: https://ncu-mis-badminton.web.app
+  ncu-mis-badminton:portalClientId: '20260915133943RfgDlewRF0cs'
+  ncu-mis-badminton:portalRedirectUri: https://ncu-mis-badminton.web.app/api/v1/auth/portal/callback
+  ncu-mis-badminton:gmailSmtpUser: 'ncumisbadminton@gmail.com'
+  ncu-mis-badminton:gmailSmtpHost: smtp.gmail.com
+  ncu-mis-badminton:gmailSmtpPort: "465"
+  ncu-mis-badminton:emailFrom: 'ncumisbadminton@gmail.com'
+  ncu-mis-badminton:trustProxyHops: "1"
