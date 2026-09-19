@@ -116,6 +116,27 @@ pulumi stack output artifactRegistryRepository
 Do not run `firebase hosting:sites:create` for this stack. Pulumi owns the site
 and a manually created site would need to be imported into the stack.
 
+### Always refresh before applying
+
+Use `pulumi up --refresh` on this stack, never a bare `pulumi up`:
+
+```bash
+pulumi up --refresh
+```
+
+The deploy workflow rolls new images onto the Cloud Run services, so the image
+recorded in Pulumi's state goes stale as soon as CI deploys. The services carry
+`ignoreChanges` on the image field, but that makes Pulumi reuse the value from
+its own state -- not the value that is live -- so an un-refreshed apply silently
+rewrites production back to whatever digest the state happens to hold. The
+symptom is a diff that mentions only `scaling` while the running revision
+changes underneath it.
+
+A refresh pulls the live image into state first, and the apply then preserves
+it. The `scaling` diff itself is a phantom: state and the live service hold the
+same values, yet it is reported on every run, which is why every apply touches
+these services and why the refresh matters.
+
 ## 3. Add Secret Manager versions
 
 Pulumi creates the secret containers but intentionally does not store secret
