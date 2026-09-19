@@ -11,7 +11,8 @@
   "scripts": {
     "dev:web": "npm --workspace frontend run dev",
     "dev:api": "npm --workspace backend run dev",
-    "build": "npm run build --workspaces --if-present",
+    "build:packages": "npm run build --workspace @ncu-mis-badminton/api-contract && npm run build --workspace @ncu-mis-badminton/config && npm run build --workspace @ncu-mis-badminton/shared",
+    "build": "npm run build:packages && npm run build --workspace @ncu-mis-badminton/api && npm run build --workspace @ncu-mis-badminton/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:watch": "vitest",
