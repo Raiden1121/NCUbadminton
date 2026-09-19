@@ -69,6 +69,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run build:packages
       - run: npm run build --workspace frontend
       - uses: google-github-actions/auth@v3
         with:
