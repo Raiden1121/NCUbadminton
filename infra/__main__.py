@@ -63,6 +63,7 @@ services = [
     "cloudscheduler.googleapis.com",
     "firebase.googleapis.com",
     "firebasehosting.googleapis.com",
+    "iamcredentials.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
     "run.googleapis.com",
@@ -215,9 +216,17 @@ gcp.projects.IAMMember(
 gcp.storage.BucketIAMMember(
     "runtime-upload-writer",
     bucket=uploads.name,
-    role="roles/storage.objectAdmin",
+    role="roles/storage.objectCreator",
     member=runtime.email.apply(lambda email: f"serviceAccount:{email}"),
     opts=foundation_options(runtime, uploads),
+)
+
+gcp.serviceaccount.IAMMember(
+    "runtime-self-signer",
+    service_account_id=runtime.name,
+    role="roles/iam.serviceAccountTokenCreator",
+    member=runtime.email.apply(lambda email: f"serviceAccount:{email}"),
+    opts=foundation_options(runtime),
 )
 
 tasks = gcp.cloudtasks.Queue(

@@ -28,6 +28,19 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
     logger: config.NODE_ENV === "test" ? false : {
       level: "info",
       redact: ["req.headers.authorization", "req.headers.x-internal-job-token", "req.headers.cookie", "res.headers.set-cookie"],
+      serializers: {
+        req(request) {
+          return {
+            method: request.method,
+            url: request.url,
+            hostname: request.hostname,
+            remoteAddress: request.ip,
+            // TEMPORARY: used to calibrate TRUST_PROXY_HOPS behind Firebase
+            // Hosting. Remove once the hop count is set -- it logs client IPs.
+            forwardedFor: request.headers["x-forwarded-for"],
+          };
+        },
+      },
     },
     requestIdHeader: "x-request-id",
     trustProxy: trustedProxyHops > 0 ? (_address, hop) => hop < trustedProxyHops : false,

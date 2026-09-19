@@ -6,7 +6,14 @@ export const callbackQuerySchema = z.object({
   error: z.string().min(1).optional(),
   error_description: z.string().optional(),
 });
-export const returnPathSchema = z.string().startsWith("/").optional();
+// Must be site-relative. A bare leading-slash check accepts "//evil.com" and
+// "/\evil.com", which browsers treat as protocol-relative URLs -- an open
+// redirect the moment this value is fed into a redirect.
+export const returnPathSchema = z
+  .string()
+  .max(512)
+  .regex(/^\/(?![/\\])/, "returnPath must be a site-relative path")
+  .optional();
 export const premiumCodeRedeemSchema = z.object({ code: z.string().trim().min(1).max(128) });
 const premiumCodeCreateBaseSchema = z.object({
   grant: z.enum(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]),
