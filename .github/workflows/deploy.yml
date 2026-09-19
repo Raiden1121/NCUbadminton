@@ -51,8 +51,8 @@ jobs:
       - run: docker build -f backend/Dockerfile -t "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" .
       - run: test "$(docker run --rm --entrypoint id "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" -u)" != "0"
       - run: docker push "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}"
-      - run: gcloud run deploy "${SERVICE}" --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --region "${REGION}" --project "${PROJECT_ID}" --update-env-vars "SERVICE_MODE=api"
-      - run: gcloud run deploy "${JOBS_SERVICE}" --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --region "${REGION}" --project "${PROJECT_ID}" --update-env-vars "SERVICE_MODE=jobs"
+      - run: gcloud run deploy "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --container api --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --update-env-vars "SERVICE_MODE=api"
+      - run: gcloud run deploy "${JOBS_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --container api --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" --update-env-vars "SERVICE_MODE=jobs"
 
   deploy-web:
     needs: deploy-api

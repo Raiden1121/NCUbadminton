@@ -288,6 +288,7 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
             scaling=gcp.cloudrunv2.ServiceTemplateScalingArgs(min_instance_count=0, max_instance_count=3),
             containers=[
                 gcp.cloudrunv2.ServiceTemplateContainerArgs(
+                    name="api",
                     image=api_image,
                     ports=gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(container_port=3000),
                     resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
