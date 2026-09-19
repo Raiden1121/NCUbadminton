@@ -63,6 +63,7 @@ services = [
     "cloudscheduler.googleapis.com",
     "firebase.googleapis.com",
     "firebasehosting.googleapis.com",
+    "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
@@ -324,7 +325,10 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
                 ),
             ],
         ),
-        opts=foundation_options(runtime, database, *managed_secrets),
+        opts=pulumi.ResourceOptions.merge(
+            foundation_options(runtime, database, *managed_secrets),
+            pulumi.ResourceOptions(ignore_changes=["template.containers[0].image"]),
+        ),
     )
 
 
