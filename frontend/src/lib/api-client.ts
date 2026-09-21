@@ -542,6 +542,7 @@ export interface AdminNotificationInput {
   title: string;
   body: string;
   important: boolean;
+  sendEmail: boolean;
 }
 
 export async function publishAdminNotification(input: AdminNotificationInput, baseUrl = configuredBaseUrl()): Promise<NotificationPublishResult> {

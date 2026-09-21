@@ -352,7 +352,7 @@ describe("web API client", () => {
 
   it("publishes an admin notification", async () => {
     vi.stubGlobal("document", { cookie: "ncu_mis_csrf=csrf-token" });
-    const input = { audience: "ALL_USERS" as const, title: "場地公告", body: "本週六正常開放", important: true };
+    const input = { audience: "ALL_USERS" as const, title: "場地公告", body: "本週六正常開放", important: true, sendEmail: true };
     const result = { id: "notification-1", recipientCount: 4 };
     const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(result), { status: 201 }));
 

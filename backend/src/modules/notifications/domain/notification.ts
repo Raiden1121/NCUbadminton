@@ -42,6 +42,6 @@ export function deliveryStatusAfterSend(input: { success: boolean; hasEmail: boo
   return input.success ? "SENT" : "FAILED";
 }
 
-export function shouldQueueEmail(input: { important: boolean; email: string | null }): boolean {
-  return input.important && input.email !== null;
+export function shouldQueueEmail(input: { email: string | null }): boolean {
+  return input.email !== null;
 }

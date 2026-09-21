@@ -24,6 +24,7 @@ export interface NotificationStore {
     title: string;
     body: string;
     important: boolean;
+    sendEmail: boolean;
     createdById: string;
   }): Promise<{ id: string; recipientCount: number }>;
 }

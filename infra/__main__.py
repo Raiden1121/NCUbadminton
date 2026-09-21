@@ -150,6 +150,11 @@ database = gcp.sql.DatabaseInstance(
             # Direct client access is not allowed by authorized networks. The
             # Cloud Run sidecar below connects through the Cloud SQL Auth Proxy.
             ipv4_enabled=True,
+            # The Auth Proxy always uses TLS, so requiring encryption costs
+            # nothing here. It matters if an authorized network is ever added
+            # for debugging: without it, that would expose a plaintext-capable
+            # database on a public IP with a known username.
+            ssl_mode="ENCRYPTED_ONLY",
         ),
     ),
     opts=foundation_options(),
@@ -304,6 +309,7 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
                     ports=gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(container_port=3000),
                     resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
                         limits={"cpu": "1", "memory": "512Mi"},
+                        cpu_idle=True,
                         startup_cpu_boost=True,
                     ),
                     depends_ons=["cloud-sql-proxy"],
@@ -315,6 +321,7 @@ def create_cloud_run_service(resource_name: str, service_name: str, service_mode
                     args=["--structured-logs", "--address=0.0.0.0", "--port=5432", database.connection_name],
                     resources=gcp.cloudrunv2.ServiceTemplateContainerResourcesArgs(
                         limits={"cpu": "0.25", "memory": "256Mi"},
+                        cpu_idle=True,
                     ),
                     startup_probe=gcp.cloudrunv2.ServiceTemplateContainerStartupProbeArgs(
                         tcp_socket=gcp.cloudrunv2.ServiceTemplateContainerStartupProbeTcpSocketArgs(port=5432),

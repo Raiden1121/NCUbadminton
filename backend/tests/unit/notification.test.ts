@@ -30,9 +30,8 @@ describe("notification audience and delivery", () => {
     expect(deliveryStatusAfterSend({ success: false, hasEmail: false })).toBe("SKIPPED_NO_EMAIL");
   });
 
-  it("queues email only for important notifications with an email address", () => {
-    expect(shouldQueueEmail({ important: true, email: "member@ncu.edu.tw" })).toBe(true);
-    expect(shouldQueueEmail({ important: false, email: "member@ncu.edu.tw" })).toBe(false);
-    expect(shouldQueueEmail({ important: true, email: null })).toBe(false);
+  it("recognizes recipients who can receive an optional email", () => {
+    expect(shouldQueueEmail({ email: "member@ncu.edu.tw" })).toBe(true);
+    expect(shouldQueueEmail({ email: null })).toBe(false);
   });
 });

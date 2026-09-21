@@ -76,6 +76,7 @@ export const notificationPublishSchema = z.object({
   title: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(10_000),
   important: z.boolean().default(false),
+  sendEmail: z.boolean().default(false),
 }).superRefine((value, context) => {
   if (value.individualUserIds && new Set(value.individualUserIds).size !== value.individualUserIds.length) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["individualUserIds"], message: "會員不可重複。" });

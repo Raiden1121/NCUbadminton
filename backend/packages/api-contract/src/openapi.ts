@@ -859,6 +859,7 @@ export const openApiDocument = {
           title: { type: "string", minLength: 1, maxLength: 200 },
           body: { type: "string", minLength: 1, maxLength: 10000 },
           important: { type: "boolean", default: false },
+          sendEmail: { type: "boolean", default: false, description: "Whether to additionally queue email delivery for recipients with an email address" },
         },
       },
       NotificationPublishResult: { type: "object", required: ["id", "recipientCount"], properties: { id: { type: "string", format: "uuid" }, recipientCount: { type: "integer", minimum: 0 } } },

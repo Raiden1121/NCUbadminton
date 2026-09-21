@@ -73,6 +73,7 @@ export class PrismaNotificationStore implements NotificationStore {
     title: string;
     body: string;
     important: boolean;
+    sendEmail: boolean;
     createdById: string;
   }): Promise<{ id: string; recipientCount: number }> {
     return this.prisma.$transaction(async (tx) => {
@@ -107,16 +108,18 @@ export class PrismaNotificationStore implements NotificationStore {
         await tx.notificationRecipient.createMany({
           data: recipients.map((recipient) => ({ notificationId: notification.id, userId: recipient.userId })),
         });
-        await tx.notificationDelivery.createMany({
-          data: recipients.map((recipient) => ({
-            notificationId: notification.id,
-            userId: recipient.userId,
-            kind: "EMAIL" as const,
-            status: shouldQueueEmail({ important: input.important, email: recipient.email }) ? "PENDING" as const : "SKIPPED_NO_EMAIL" as const,
-          })),
-        });
+        if (input.sendEmail) {
+          await tx.notificationDelivery.createMany({
+            data: recipients.map((recipient) => ({
+              notificationId: notification.id,
+              userId: recipient.userId,
+              kind: "EMAIL" as const,
+              status: shouldQueueEmail({ email: recipient.email }) ? "PENDING" as const : "SKIPPED_NO_EMAIL" as const,
+            })),
+          });
+        }
       }
-      if (recipients.some((recipient) => shouldQueueEmail({ important: input.important, email: recipient.email }))) {
+      if (input.sendEmail && recipients.some((recipient) => shouldQueueEmail({ email: recipient.email }))) {
         await tx.outboxJob.create({
           data: {
             type: "NOTIFICATION_EMAIL",

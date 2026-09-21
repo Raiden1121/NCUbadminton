@@ -54,6 +54,7 @@ describe("OpenAPI contract", () => {
     expect(schemas.PremiumCode.properties.grant.enum).toEqual(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]);
     expect(schemas.PremiumCodeRecord.properties.status.enum).toEqual(["UNUSED", "REDEEMED", "REVOKED"]);
     expect(schemas.NotificationPublish.properties.individualUserIds.maxItems).toBe(100);
+    expect(schemas.NotificationPublish.properties.sendEmail.default).toBe(false);
     expect(schemas.WalletBatchTopUp.properties.userIds.uniqueItems).toBe(true);
     expect(schemas.AdminDashboard.required).toEqual(expect.arrayContaining(["accounting", "recentSessions", "recentCompetitions"]));
     expect(schemas.CashSummary.properties.entries).toBeDefined();

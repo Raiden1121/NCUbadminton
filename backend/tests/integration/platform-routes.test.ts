@@ -259,11 +259,12 @@ describe("wallet and notification API", () => {
       method: "POST",
       url: "/api/v1/admin/notifications",
       headers: csrfHeaders,
-      payload: { audience: "INDIVIDUAL", individualUserIds: ["user-1", "user-2"], title: "提醒", body: "請查看公告", important: true },
+      payload: { audience: "INDIVIDUAL", individualUserIds: ["user-1", "user-2"], title: "提醒", body: "請查看公告", important: true, sendEmail: true },
     });
 
     expect(response.statusCode).toBe(201);
     expect(received?.individualUserIds).toEqual(["user-1", "user-2"]);
+    expect(received?.sendEmail).toBe(true);
     expect(response.json()).toEqual({ id: "n-targeted", recipientCount: 2 });
   });
 

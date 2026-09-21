@@ -51,6 +51,7 @@ export function registerNotificationRoutes({ app, config, auth, notifications }:
       title: body.title,
       body: body.body,
       important: body.important,
+      sendEmail: body.sendEmail,
       createdById: admin.id,
       ...(body.individualUserId ? { individualUserId: body.individualUserId } : {}),
       ...(body.individualUserIds ? { individualUserIds: body.individualUserIds } : {}),

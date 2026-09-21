@@ -61,6 +61,7 @@ jobs:
             --region "${REGION}" \
             --container api \
             --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" \
+            --cpu-throttling \
             --update-env-vars "SERVICE_MODE=api,SESSION_COOKIE_NAME=__session,PORTAL_REDIRECT_URI=${FRONTEND_URL}/api/v1/auth/portal/callback"
       - name: Deploy jobs with Firebase session settings
         run: |
@@ -70,6 +71,7 @@ jobs:
             --region "${REGION}" \
             --container api \
             --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${{ inputs.image_tag }}" \
+            --cpu-throttling \
             --update-env-vars "SERVICE_MODE=jobs,SESSION_COOKIE_NAME=__session,PORTAL_REDIRECT_URI=${FRONTEND_URL}/api/v1/auth/portal/callback"
 
   deploy-web:

@@ -5,7 +5,7 @@ config:
   ncu-mis-badminton:deployServices: "true"
   ncu-mis-badminton:dbPassword:
     secure: AAABAIh9ySwHgvhz9dEsv9m/lWvqrUcsohFLxSoPx2xpvWPQfUuNVcmcKC9jvso=
-  ncu-mis-badminton:sqlTier: db-custom-2-4096
+  ncu-mis-badminton:sqlTier: db-f1-micro
   ncu-mis-badminton:sqlEdition: ENTERPRISE
   gcp:userProjectOverride: "true"
   gcp:billingProject: ncu-mis-badminton

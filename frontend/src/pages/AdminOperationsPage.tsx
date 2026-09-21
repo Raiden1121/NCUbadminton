@@ -37,7 +37,7 @@ const initialCompetition = { title: "", category: "校內賽", description: "", 
 const initialTopUp = { amount: "" };
 type WalletOperation = "TOPUP" | "REFUND";
 const initialCash = { kind: "BALL_PURCHASE" as AdminCashEntryInput["kind"], amount: "", description: "" };
-const initialNotification = { audience: "ALL_USERS" as AdminNotificationInput["audience"], title: "", body: "", important: false };
+const initialNotification = { audience: "ALL_USERS" as AdminNotificationInput["audience"], title: "", body: "", important: false, sendEmail: false };
 const wholeHourOptions = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"));
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -397,7 +397,7 @@ export function AdminOperationsPage() {
     notificationMutation.mutate({
       audience: notification.audience,
       ...(notification.audience === "INDIVIDUAL" ? { individualUserIds: selectedUsers.map((user) => user.id) } : {}),
-      title: notification.title.trim(), body: notification.body.trim(), important: notification.important,
+      title: notification.title.trim(), body: notification.body.trim(), important: notification.important, sendEmail: notification.sendEmail,
     });
   }
 
@@ -504,7 +504,7 @@ export function AdminOperationsPage() {
             <label className="form-field"><span>通知對象</span><select value={notification.audience} onChange={(event) => setNotification((current) => ({ ...current, audience: event.target.value as AdminNotificationInput["audience"] }))}><option value="ALL_USERS">所有會員</option><option value="PREMIUM_MEMBERS">Premium 會員</option><option value="NORMAL_MEMBERS">一般會員</option><option value="INDIVIDUAL">指定會員（可多選）</option></select></label>
             <label className="form-field form-field-wide"><span>通知標題</span><input value={notification.title} onChange={(event) => setNotification((current) => ({ ...current, title: event.target.value }))} required maxLength={200} /></label>
             <label className="form-field form-field-wide"><span>通知內容</span><textarea value={notification.body} onChange={(event) => setNotification((current) => ({ ...current, body: event.target.value }))} rows={5} required maxLength={10000} /></label>
-           </div>{notification.audience === "INDIVIDUAL" && <MemberTargetPanel title="選擇指定會員" hint="同一則通知可以發給一位或多位會員；沒有 Email 的會員仍會收到站內通知。" emptyMessage="找不到符合的會員，請換個關鍵字。" users={users} value={selectedUsers} onChange={setSelectedUsers} search={userSearch} onSearchChange={setUserSearch} isPending={usersQuery.isPending} isSuccess={usersQuery.isSuccess} isError={usersQuery.isError} balanceByUserId={null} balanceLoading={false} balanceError={false} />}<label className="checkbox-field"><input type="checkbox" checked={notification.important} onChange={(event) => setNotification((current) => ({ ...current, important: event.target.checked }))} /><span>標記為重要通知並寄送 Email（若會員有 Email）</span></label><StatusMessage status={notificationStatus} /><button className="button button-primary" type="submit" disabled={notificationMutation.isPending}>{notificationMutation.isPending ? "發布中…" : "發布通知"}</button></form>
+           </div>{notification.audience === "INDIVIDUAL" && <MemberTargetPanel title="選擇指定會員" hint="同一則通知可以發給一位或多位會員；沒有 Email 的會員仍會收到站內通知。" emptyMessage="找不到符合的會員，請換個關鍵字。" users={users} value={selectedUsers} onChange={setSelectedUsers} search={userSearch} onSearchChange={setUserSearch} isPending={usersQuery.isPending} isSuccess={usersQuery.isSuccess} isError={usersQuery.isError} balanceByUserId={null} balanceLoading={false} balanceError={false} />}<label className="checkbox-field"><input type="checkbox" checked={notification.important} onChange={(event) => setNotification((current) => ({ ...current, important: event.target.checked }))} /><span>標記為重要通知</span></label><label className="checkbox-field"><input type="checkbox" checked={notification.sendEmail} onChange={(event) => setNotification((current) => ({ ...current, sendEmail: event.target.checked }))} /><span>另外寄送 Email（只寄給有 Email 的會員）</span></label><p className="form-help">無論是否寄 Email，會員都會在網站的系羽通知中收到這則通知。</p><StatusMessage status={notificationStatus} /><button className="button button-primary" type="submit" disabled={notificationMutation.isPending}>{notificationMutation.isPending ? "發布中…" : "發布通知"}</button></form>
         </article>}
       </section>
     </div>

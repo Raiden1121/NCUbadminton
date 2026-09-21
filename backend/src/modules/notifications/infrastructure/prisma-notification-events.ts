@@ -8,7 +8,7 @@ export async function createImportantNotificationInTransaction(
 ): Promise<void> {
   const user = await tx.user.findUnique({
     where: { id: input.userId },
-    select: { portalIdentity: { select: { email: true } } },
+    select: { id: true },
   });
   if (!user) return;
 
@@ -23,23 +23,6 @@ export async function createImportantNotificationInTransaction(
   await tx.notificationRecipient.create({
     data: { notificationId: notification.id, userId: input.userId },
   });
-  await tx.notificationDelivery.create({
-    data: {
-      notificationId: notification.id,
-      userId: input.userId,
-      kind: "EMAIL",
-      status: user.portalIdentity?.email ? "PENDING" : "SKIPPED_NO_EMAIL",
-    },
-  });
-  if (user.portalIdentity?.email) {
-    await tx.outboxJob.create({
-      data: {
-        type: "NOTIFICATION_EMAIL",
-        idempotencyKey: `notification-email:${notification.id}`,
-        payload: { notificationId: notification.id },
-      },
-    });
-  }
 }
 
 export async function queueMembershipCodeEmailInTransaction(
