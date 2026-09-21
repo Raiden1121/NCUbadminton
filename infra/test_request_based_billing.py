@@ -26,6 +26,8 @@ class RequestBasedBillingConfigurationTest(unittest.TestCase):
 
         self.assertIn("--cpu-throttling \\", api_block)
         self.assertIn("--cpu-throttling \\", jobs_block)
+        self.assertLess(api_block.index("--cpu-throttling"), api_block.index("--container api"))
+        self.assertLess(jobs_block.index("--cpu-throttling"), jobs_block.index("--container api"))
 
 
 if __name__ == "__main__":
