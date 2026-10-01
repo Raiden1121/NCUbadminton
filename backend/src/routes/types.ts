@@ -8,7 +8,6 @@ import type { WalletApplication } from "../modules/wallet/application/wallet-ser
 import type { NotificationApplication } from "../modules/notifications/application/notification-service.js";
 import type { CompetitionApplication } from "../modules/competition/application/competition-service.js";
 import type { AdminApplication } from "../modules/admin/application/admin-service.js";
-import type { StorageApplication } from "../modules/storage/application/storage-service.js";
 import type { AccountingApplication } from "../modules/accounting/application/accounting-service.js";
 
 export interface AppDependencies {
@@ -29,7 +28,6 @@ export interface AppDependencies {
   }>;
   noShowJob?: () => Promise<{ scanned: number; changed: number; penaltiesCreated: number }>;
   emailJob?: () => Promise<{ scanned: number; sent: number; failed: number }>;
-  storage?: StorageApplication;
   accounting?: AccountingApplication;
 }
 

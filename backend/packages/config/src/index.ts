@@ -34,7 +34,6 @@ const envSchema = z.object({
   EMAIL_FROM: optionalEmail,
   INTERNAL_JOB_TOKEN: optionalSecret,
   TRUST_PROXY_HOPS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(10).optional()),
-  GCS_BUCKET_NAME: z.preprocess(blankToUndefined, z.string().min(1).optional()),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
@@ -50,7 +49,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       "PORTAL_CLIENT_ID",
       "PORTAL_CLIENT_SECRET",
       "INTERNAL_JOB_TOKEN",
-      "GCS_BUCKET_NAME",
       "GMAIL_SMTP_USER",
       "GMAIL_SMTP_APP_PASSWORD",
       "EMAIL_FROM",

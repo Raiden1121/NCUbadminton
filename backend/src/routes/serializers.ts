@@ -3,7 +3,6 @@ import type { CourtSessionView, ReservationView, SessionParticipantView } from "
 import type { WalletView } from "../modules/wallet/application/wallet-service.js";
 import type { NotificationView } from "../modules/notifications/application/notification-service.js";
 import type { CompetitionView } from "../modules/competition/application/competition-service.js";
-import type { SignedUpload } from "../modules/storage/application/storage-service.js";
 import type { CashLedgerEntryView } from "../modules/accounting/application/accounting-service.js";
 import type {
   AdminAuditLogView,
@@ -84,10 +83,6 @@ export function serializeCompetition(competition: CompetitionView) {
     publishedAt: competition.publishedAt?.toISOString() ?? null,
     archivedAt: competition.archivedAt?.toISOString() ?? null,
   };
-}
-
-export function serializeSignedUpload(upload: SignedUpload) {
-  return { ...upload, expiresAt: upload.expiresAt.toISOString() };
 }
 
 export function serializeCashLedgerEntry(entry: CashLedgerEntryView) {

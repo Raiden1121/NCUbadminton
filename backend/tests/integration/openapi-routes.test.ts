@@ -68,7 +68,6 @@ describe("public OpenAPI route inventory", () => {
       competitions: {} as never,
       admin: {} as never,
       accounting: {} as never,
-      storage: {} as never,
     });
 
     const sourceRoutes = sourceRouteInventory();
@@ -81,6 +80,8 @@ describe("public OpenAPI route inventory", () => {
 
     expect(documentedRouteInventory()).toEqual(sourceRoutes);
     expect([...documentedRouteInventory()].some((route) => route.includes("/internal/jobs/"))).toBe(false);
+    expect(sourceRoutes.has("POST /api/v1/admin/competitions/{competitionId}/attachment-upload-url")).toBe(false);
+    expect(documentedRouteInventory().has("POST /api/v1/admin/competitions/{competitionId}/attachment-upload-url")).toBe(false);
   });
 
   it("keeps route registration out of the application bootstrap", () => {

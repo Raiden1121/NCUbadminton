@@ -1,0 +1,10 @@
+[Unit]
+Description=Run NCU MIS Badminton email job every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 Asia/Taipei
+Persistent=true
+Unit=ncu-mis-badminton-job@email.service
+
+[Install]
+WantedBy=timers.target

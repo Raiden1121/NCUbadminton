@@ -1,27 +1,24 @@
 # NCU MIS 羽球會員平台架構
 
-## GCP topology
+## Linode VPS topology
 
 ```mermaid
 flowchart LR
-  B[Browser] --> F[Firebase Hosting\nReact/Vite SPA]
-  F -->|/api rewrite| R[Cloud Run\nFastify modular monolith]
-  R --> P[NCU Portal\nOAuth Authorization Code]
-  R -->|localhost:5432| C[Cloud SQL Auth Proxy\nsidecar]
-  C --> SQL[(Cloud SQL\nPostgreSQL)]
-  R --> GCS[(Cloud Storage\nprivate signed uploads)]
-  R --> SM[Secret Manager]
-  S[Cloud Scheduler] -->|OIDC internal job| R
-  R --> T[Cloud Tasks\nemail queue]
-  T --> R
-  R --> E[Transactional Email Provider]
-  R --> L[Cloud Logging]
-  R --> M[Cloud Monitoring]
-  GH[GitHub Actions] --> AR[Artifact Registry]
-  AR --> R
+  B[Browser] --> C[Caddy\nHTTPS + SPA]
+  C -->|/api/*| A[Fastify API\nSERVICE_MODE=api]
+  T[systemd timers] -->|127.0.0.1:3001\ninternal token| J[Fastify jobs\nSERVICE_MODE=jobs]
+  A --> DB[(PostgreSQL 16\nprivate Docker network)]
+  J --> DB
+  A --> P[NCU Portal\nOAuth Authorization Code]
+  A --> E[Gmail SMTP]
+  GH[GitHub Actions] -->|SSH rollout| VPS[Linode VPS]
+  GH -->|immutable images| R[GHCR]
+  R --> VPS
 ```
 
-Firebase Hosting serves the SPA and rewrites `/api/**` to Cloud Run so production can use one browser origin. Cloud Run is a modular monolith; each domain has separate domain/application/infrastructure boundaries, while PostgreSQL transactions remain the consistency boundary.
+The production origin is `https://ncumisbadminton.raiden121.work`. Caddy serves the React/Vite SPA, proxies only `/api/*` to the API container, returns an explicit 404 for `/internal/*`, and keeps browser API calls same-origin. The API and jobs containers use the same application image with separate `SERVICE_MODE` values. PostgreSQL runs on the same Linode VPS but has no public host port; API and jobs reach it through the private Compose network.
+
+The exact Portal callback is `https://ncumisbadminton.raiden121.work/api/v1/auth/portal/callback`. Gmail SMTP and NCU Portal remain external integrations. Competition attachments and automated backups are outside this migration scope.
 
 ## Domain boundaries
 
@@ -164,20 +161,20 @@ checkIn(qr, reservationIds, idempotencyKey):
 
 A cash fallback never creates a partial Token debit. Unique idempotency keys cover payment, wallet transaction and check-in retries.
 
-## Scheduler and asynchronous work
+## systemd jobs and asynchronous work
 
 | Trigger | Schedule | Boundary | Idempotency |
 | --- | --- | --- | --- |
-| No-show job | every 5 minutes, Asia/Taipei | Cloud Scheduler → `/internal/jobs/no-show` | unique `Violation.reservationId` |
-| Expiry cleanup | every 10 minutes, Asia/Taipei | Cloud Scheduler → `/internal/jobs/cleanup` | status／`archivedAt` transition is repeat-safe |
-| Email delivery | Cloud Tasks push / retry | claim `PENDING` delivery rows | `NotificationDelivery` id + attempts |
+| No-show job | every 5 minutes, Asia/Taipei | systemd → loopback `/internal/jobs/no-show` | unique `Violation.reservationId` |
+| Expiry cleanup | every 10 minutes, Asia/Taipei | systemd → loopback `/internal/jobs/cleanup` | status／`archivedAt` transition is repeat-safe |
+| Email delivery | every minute, Asia/Taipei | systemd → loopback `/internal/jobs/email` | claim `PENDING` delivery rows |
 | Session cancellation | synchronous transaction | `OutboxJob` created with session key | `session-cancel:{id}` |
-| Notification email | after publish | `OutboxJob` → email queue | `notification-email:{id}` |
+| Notification email | after publish | `OutboxJob` → Gmail SMTP worker | `notification-email:{id}` |
 
-Scheduled/internal routes must require Cloud Scheduler or Cloud Tasks OIDC identity in production. The local `job:no-show`, `job:cleanup` and `job:email` scripts are operational fallbacks for development.
+The jobs container is published only on `127.0.0.1:3001`. Each systemd service calls the matching `/internal/jobs/*` route with `X-Internal-Job-Token`; Caddy never proxies these paths. The jobs service keeps constant-time token comparison and idempotency rules. The local `job:no-show`, `job:cleanup` and `job:email` scripts remain development/operator fallbacks.
 
 Important notification events (reservation status changes, session cancellation and penalty activation) are written in the same database transaction as the business change. Email delivery is deliberately outside that transaction: an outbox row is claimed with a lease, then retried without duplicating the in-app notification.
 
-## Cost posture
+## Cost and operational posture
 
-The baseline uses Cloud Run scale-to-zero, a small zonal Cloud SQL instance, one private Storage bucket, Artifact Registry and managed scheduler/tasks. The largest steady cost is Cloud SQL; storage and serverless request costs should remain small for a campus club workload. Keep Cloud SQL backup retention bounded, avoid GKE/VM/Redis/Kafka, and inspect the GCP Billing console after the first month. Exact prices vary by region, quota and traffic and are intentionally not hard-coded here.
+The baseline uses one general-purpose Linode VPS for approximately 250 users. Docker Compose supervises the API, jobs, web and PostgreSQL containers; GHCR stores immutable images and GitHub Actions deploys them over pinned SSH. The design intentionally does not add a second VPS, managed database, CDN, autoscaling layer or attachment volume. Automated offsite backups and restore drills are separate follow-up work, not a capability of this release.

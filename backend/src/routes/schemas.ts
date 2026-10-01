@@ -129,8 +129,3 @@ export const cashSummaryQuerySchema = z.object({
   to: z.string().datetime({ offset: true }).optional(),
 });
 export const entryIdParamSchema = z.object({ entryId: z.string().min(1).max(100) });
-export const uploadRequestSchema = z.object({
-  fileName: z.string().trim().min(1).max(200),
-  contentType: z.string().trim().min(1).max(100),
-  sizeBytes: z.coerce.number().int().positive().max(5 * 1024 * 1024),
-});

@@ -1,0 +1,10 @@
+[Unit]
+Description=NCU MIS Badminton %i job
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/ncu-mis-badminton
+ExecStart=/opt/ncu-mis-badminton/scripts/run-job.sh %i

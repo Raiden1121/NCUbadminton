@@ -1,0 +1,114 @@
+name: Deploy VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "40-character commit SHA to build and deploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Taipei
+
+jobs:
+  deploy:
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_REGISTRY: ${{ vars.GHCR_IMAGE_REGISTRY }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER }}
+      VPS_APP_DIR: ${{ vars.VPS_APP_DIR }}
+      VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Validate deployment inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${IMAGE_TAG}" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "image_tag must be a 40-character lowercase commit SHA."
+            exit 1
+          }
+          test -n "${IMAGE_REGISTRY}"
+          test -n "${VPS_HOST}"
+          test -n "${VPS_USER}"
+          test -n "${VPS_APP_DIR}"
+          test -n "${VPS_SSH_PRIVATE_KEY}"
+          test -n "${VPS_KNOWN_HOSTS}"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.image_tag }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build API image
+        run: docker build -f backend/Dockerfile --target runtime -t "${IMAGE_REGISTRY}/api:${IMAGE_TAG}" .
+
+      - name: Build migration image
+        run: docker build -f backend/Dockerfile --target migration -t "${IMAGE_REGISTRY}/migrate:${IMAGE_TAG}" .
+
+      - name: Build web image
+        run: docker build -f deploy/web.Dockerfile -t "${IMAGE_REGISTRY}/web:${IMAGE_TAG}" .
+
+      - name: Verify API runtime user and Caddy configuration
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id "${IMAGE_REGISTRY}/api:${IMAGE_TAG}" -u)" != "0"
+          docker run --rm --entrypoint caddy -e APP_DOMAIN=example.com "${IMAGE_REGISTRY}/web:${IMAGE_TAG}" validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Push immutable images
+        run: |
+          set -euo pipefail
+          docker push "${IMAGE_REGISTRY}/api:${IMAGE_TAG}"
+          docker push "${IMAGE_REGISTRY}/migrate:${IMAGE_TAG}"
+          docker push "${IMAGE_REGISTRY}/web:${IMAGE_TAG}"
+
+      - name: Configure pinned SSH identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d -m 700 "${RUNNER_TEMP}/ncu-mis-ssh"
+          printf '%s\n' "${VPS_SSH_PRIVATE_KEY}" > "${RUNNER_TEMP}/ncu-mis-ssh/id_ed25519"
+          printf '%s\n' "${VPS_KNOWN_HOSTS}" > "${RUNNER_TEMP}/ncu-mis-ssh/known_hosts"
+          chmod 600 "${RUNNER_TEMP}/ncu-mis-ssh/id_ed25519" "${RUNNER_TEMP}/ncu-mis-ssh/known_hosts"
+
+      - name: Deploy assets and roll out on VPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh_opts=(-i "${RUNNER_TEMP}/ncu-mis-ssh/id_ed25519" -o UserKnownHostsFile="${RUNNER_TEMP}/ncu-mis-ssh/known_hosts" -o StrictHostKeyChecking=yes)
+          remote="${VPS_USER}@${VPS_HOST}"
+          remote_tmp="/tmp/ncu-mis-badminton-${GITHUB_RUN_ID}"
+
+          # shellcheck disable=SC2029
+          ssh "${ssh_opts[@]}" "${remote}" "install -d -m 700 '${remote_tmp}' '${remote_tmp}/scripts'"
+          scp "${ssh_opts[@]}" deploy/docker-compose.production.yml "${remote}:${remote_tmp}/docker-compose.production.yml"
+          scp "${ssh_opts[@]}" deploy/scripts/rollout.sh "${remote}:${remote_tmp}/rollout.sh"
+          # shellcheck disable=SC2029
+          ssh "${ssh_opts[@]}" "${remote}" \
+            "sudo -n install -o root -g root -m 0640 '${remote_tmp}/docker-compose.production.yml' '${VPS_APP_DIR}/docker-compose.production.yml' && \
+             sudo -n install -o root -g root -m 0750 '${remote_tmp}/rollout.sh' '${VPS_APP_DIR}/scripts/rollout.sh' && \
+             sudo -n '${VPS_APP_DIR}/scripts/rollout.sh' '${IMAGE_TAG}'; status=\$?; \
+             rm -f '${remote_tmp}/docker-compose.production.yml' '${remote_tmp}/rollout.sh'; \
+             rmdir '${remote_tmp}' 2>/dev/null || true; \
+             exit \$status"
+
+      - name: Verify public HTTPS health
+        run: curl --fail --silent --show-error "https://ncumisbadminton.raiden121.work/api/v1/healthz"

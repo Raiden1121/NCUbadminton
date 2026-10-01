@@ -15,7 +15,6 @@ import { registerMembershipRoutes } from "./routes/membership-routes.js";
 import { registerNotificationRoutes } from "./routes/notification-routes.js";
 import { registerPublicRoutes } from "./routes/public-routes.js";
 import { registerReservationRoutes } from "./routes/reservation-routes.js";
-import { registerStorageRoutes } from "./routes/storage-routes.js";
 import { registerWalletRoutes } from "./routes/wallet-routes.js";
 import type { AppDependencies } from "./routes/types.js";
 
@@ -134,7 +133,6 @@ export async function buildApp(dependencies: AppDependencies): Promise<FastifyIn
     registerNotificationRoutes(routeContext);
     registerCompetitionRoutes(routeContext);
     registerAdminRoutes(routeContext);
-    registerStorageRoutes(routeContext);
   }
 
   return app;

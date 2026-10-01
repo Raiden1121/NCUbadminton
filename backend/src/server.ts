@@ -24,8 +24,6 @@ import { createAdminApplication } from "./modules/admin/application/admin-servic
 import { PrismaAdminStore } from "./modules/admin/infrastructure/prisma-admin-store.js";
 import { PrismaViolationStore } from "./modules/violations/infrastructure/prisma-violation-store.js";
 import { runNoShowJob } from "./modules/violations/application/no-show-job.js";
-import { createStorageApplication } from "./modules/storage/application/storage-service.js";
-import { GcsSignedUploadPort } from "./modules/storage/infrastructure/gcs-signed-upload-port.js";
 import { runEmailDeliveryBatch } from "./modules/notifications/application/email-worker.js";
 import { PrismaEmailDeliveryStore } from "./modules/notifications/infrastructure/prisma-email-delivery-store.js";
 import { createGmailSmtpSender } from "./modules/notifications/infrastructure/gmail-smtp-sender.js";
@@ -69,9 +67,6 @@ const competitionStore = new PrismaCompetitionStore(prisma);
 const competitions = createCompetitionApplication({ store: competitionStore });
 const adminStore = new PrismaAdminStore(prisma);
 const admin = createAdminApplication({ store: adminStore });
-const storage = config.GCS_BUCKET_NAME
-  ? createStorageApplication({ signer: new GcsSignedUploadPort(config.GCS_BUCKET_NAME) })
-  : undefined;
 const emailConfig = config.GMAIL_SMTP_USER && config.GMAIL_SMTP_APP_PASSWORD && config.EMAIL_FROM
   ? {
       user: config.GMAIL_SMTP_USER,
@@ -100,7 +95,6 @@ const app = await buildApp({
   cleanupJob: () => runCleanupJob({ reservations: reservationStore, competitions: competitionStore }),
   noShowJob: () => runNoShowJob({ store: violationStore }),
   ...(emailJob ? { emailJob } : {}),
-  ...(storage ? { storage } : {}),
   accounting,
 });
 

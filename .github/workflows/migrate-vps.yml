@@ -1,0 +1,77 @@
+name: Migrate VPS database
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type MIGRATE to apply pending Prisma migrations"
+        required: true
+        type: string
+      image_tag:
+        description: "40-character commit SHA for the migration image"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-database-migration
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Taipei
+
+jobs:
+  migrate:
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER }}
+      VPS_APP_DIR: ${{ vars.VPS_APP_DIR }}
+      VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+    steps:
+      - name: Require explicit confirmation
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ inputs.confirm }}" != "MIGRATE" ]]; then
+            echo "The confirmation input must be exactly MIGRATE."
+            exit 1
+          fi
+          if [[ ! "${IMAGE_TAG}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "image_tag must be a 40-character lowercase commit SHA."
+            exit 1
+          fi
+
+      - name: Validate SSH inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${VPS_HOST}"
+          test -n "${VPS_USER}"
+          test -n "${VPS_APP_DIR}"
+          test -n "${VPS_SSH_PRIVATE_KEY}"
+          test -n "${VPS_KNOWN_HOSTS}"
+
+      - name: Configure pinned SSH identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d -m 700 "${RUNNER_TEMP}/ncu-mis-ssh"
+          printf '%s\n' "${VPS_SSH_PRIVATE_KEY}" > "${RUNNER_TEMP}/ncu-mis-ssh/id_ed25519"
+          printf '%s\n' "${VPS_KNOWN_HOSTS}" > "${RUNNER_TEMP}/ncu-mis-ssh/known_hosts"
+          chmod 600 "${RUNNER_TEMP}/ncu-mis-ssh/id_ed25519" "${RUNNER_TEMP}/ncu-mis-ssh/known_hosts"
+
+      - name: Apply migrations through the private Compose network
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh_opts=(-i "${RUNNER_TEMP}/ncu-mis-ssh/id_ed25519" -o UserKnownHostsFile="${RUNNER_TEMP}/ncu-mis-ssh/known_hosts" -o StrictHostKeyChecking=yes)
+          remote="${VPS_USER}@${VPS_HOST}"
+          # shellcheck disable=SC2029
+          ssh "${ssh_opts[@]}" "${remote}" \
+            "sudo -n env IMAGE_TAG='${IMAGE_TAG}' docker compose -f '${VPS_APP_DIR}/docker-compose.production.yml' --env-file '${VPS_APP_DIR}/.env.production' run --rm migrate"

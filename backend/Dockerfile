@@ -18,6 +18,11 @@ RUN npm --workspace @ncu-mis-badminton/api-contract run build \
   && npm --workspace @ncu-mis-badminton/shared run build \
   && npm --workspace backend run build
 
+FROM build AS migration
+ENV NODE_ENV=production
+USER node
+CMD ["npx", "prisma", "migrate", "deploy", "--schema", "backend/prisma/schema.prisma"]
+
 FROM build AS runtime-deps
 RUN npm prune --omit=dev
 

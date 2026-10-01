@@ -1,0 +1,128 @@
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-environment: &app-environment
+  NODE_ENV: ${NODE_ENV:?NODE_ENV is required}
+  PORT: 3000
+  FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  SESSION_TOKEN_PEPPER: ${SESSION_TOKEN_PEPPER:?SESSION_TOKEN_PEPPER is required}
+  QR_TOKEN_PEPPER: ${QR_TOKEN_PEPPER:?QR_TOKEN_PEPPER is required}
+  PREMIUM_CODE_PEPPER: ${PREMIUM_CODE_PEPPER:?PREMIUM_CODE_PEPPER is required}
+  SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:?SESSION_COOKIE_NAME is required}
+  CSRF_COOKIE_NAME: ${CSRF_COOKIE_NAME:?CSRF_COOKIE_NAME is required}
+  PORTAL_CLIENT_ID: ${PORTAL_CLIENT_ID:?PORTAL_CLIENT_ID is required}
+  PORTAL_CLIENT_SECRET: ${PORTAL_CLIENT_SECRET:?PORTAL_CLIENT_SECRET is required}
+  PORTAL_AUTH_URL: ${PORTAL_AUTH_URL:?PORTAL_AUTH_URL is required}
+  PORTAL_TOKEN_URL: ${PORTAL_TOKEN_URL:?PORTAL_TOKEN_URL is required}
+  PORTAL_USERINFO_URL: ${PORTAL_USERINFO_URL:?PORTAL_USERINFO_URL is required}
+  PORTAL_REDIRECT_URI: ${PORTAL_REDIRECT_URI:?PORTAL_REDIRECT_URI is required}
+  PORTAL_SCOPES: ${PORTAL_SCOPES:?PORTAL_SCOPES is required}
+  BOOTSTRAP_ADMIN_IDENTIFIER: ${BOOTSTRAP_ADMIN_IDENTIFIER:-}
+  GMAIL_SMTP_USER: ${GMAIL_SMTP_USER:?GMAIL_SMTP_USER is required}
+  GMAIL_SMTP_APP_PASSWORD: ${GMAIL_SMTP_APP_PASSWORD:?GMAIL_SMTP_APP_PASSWORD is required}
+  GMAIL_SMTP_HOST: ${GMAIL_SMTP_HOST:-smtp.gmail.com}
+  GMAIL_SMTP_PORT: ${GMAIL_SMTP_PORT:-465}
+  EMAIL_FROM: ${EMAIL_FROM:?EMAIL_FROM is required}
+  INTERNAL_JOB_TOKEN: ${INTERNAL_JOB_TOKEN:?INTERNAL_JOB_TOKEN is required}
+  TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - /srv/ncu-mis-badminton/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - internal
+
+  api:
+    image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/api:${IMAGE_TAG:?IMAGE_TAG is required}
+    environment:
+      <<: *app-environment
+      SERVICE_MODE: api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/healthz').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - internal
+      - edge
+
+  jobs:
+    image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/api:${IMAGE_TAG:?IMAGE_TAG is required}
+    environment:
+      <<: *app-environment
+      SERVICE_MODE: jobs
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/healthz').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - internal
+
+  migrate:
+    image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/migrate:${IMAGE_TAG:?IMAGE_TAG is required}
+    environment:
+      NODE_ENV: ${NODE_ENV:?NODE_ENV is required}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+    command: ["npx", "prisma", "migrate", "deploy", "--schema", "backend/prisma/schema.prisma"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - internal
+
+  web:
+    image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/web:${IMAGE_TAG:?IMAGE_TAG is required}
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN is required}
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *default-logging
+    volumes:
+      - /srv/ncu-mis-badminton/caddy/data:/data
+      - /srv/ncu-mis-badminton/caddy/config:/config
+    networks:
+      - edge
+
+networks:
+  internal:
+    internal: true
+  edge:

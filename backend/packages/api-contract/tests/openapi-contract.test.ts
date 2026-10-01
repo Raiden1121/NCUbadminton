@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { openApiDocument } from "../src/openapi.js";
+import * as platformContract from "../src/platform.js";
 
 describe("OpenAPI contract", () => {
   it("describes member and admin resource paths", () => {
@@ -65,6 +66,10 @@ describe("OpenAPI contract", () => {
     expect(schemas.AdminSessionDetails.properties.payments).toBeDefined();
     expect(schemas.AdminUserActivity.properties.walletTransactions).toBeDefined();
     expect(schemas.AdminAuditLog.properties.before).toBeDefined();
+  });
+
+  it("does not expose the removed attachment contract", () => {
+    expect("signedUploadSchema" in platformContract).toBe(false);
   });
 
   it("keeps the documented route inventory synchronized with the route modules", () => {

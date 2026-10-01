@@ -5,7 +5,6 @@ import type { NotificationApplication } from "../../src/modules/notifications/ap
 import type { WalletApplication, WalletView } from "../../src/modules/wallet/application/wallet-service.js";
 import type { CompetitionApplication, CompetitionView } from "../../src/modules/competition/application/competition-service.js";
 import type { AdminApplication } from "../../src/modules/admin/application/admin-service.js";
-import type { StorageApplication } from "../../src/modules/storage/application/storage-service.js";
 import type { AccountingApplication, CashLedgerEntryView } from "../../src/modules/accounting/application/accounting-service.js";
 
 const config = {
@@ -136,13 +135,6 @@ function adminApp(): AdminApplication {
       recentSessions: [],
       recentCompetitions: [],
     }),
-  };
-}
-
-function storageApp(): StorageApplication {
-  const upload = async () => ({ objectPath: "competitions/competition-1/object-profile.png", uploadUrl: "https://storage.example/upload", expiresAt: new Date("2026-09-15T00:10:00.000Z") });
-  return {
-    createCompetitionUpload: upload,
   };
 }
 
@@ -541,7 +533,7 @@ describe("wallet and notification API", () => {
   });
 
   it("does not expose the removed avatar endpoints", async () => {
-    app = await buildApp({ config, auth: auth(), storage: storageApp() });
+    app = await buildApp({ config, auth: auth() });
     const paths = await Promise.all([
       app.inject({ method: "GET", url: "/api/v1/me/avatar", headers: { cookie: "ncu_mis_session=session" } }),
       app.inject({ method: "POST", url: "/api/v1/me/avatar/upload-url", headers: csrfHeaders, payload: { fileName: "profile.png", contentType: "image/png", sizeBytes: 1024 } }),

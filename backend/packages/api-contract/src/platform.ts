@@ -84,12 +84,6 @@ export const checkInResponseSchema = z.object({
   nextBalance: z.number().int().nonnegative(),
 });
 
-export const signedUploadSchema = z.object({
-  objectPath: z.string().min(1),
-  uploadUrl: z.string().url(),
-  expiresAt: z.string().datetime({ offset: true }),
-});
-
 export const membershipCodeGrantSchema = z.enum(["PREMIUM_MEMBERSHIP", "ADMIN_ROLE", "SUPER_ADMIN_ROLE"]);
 export const membershipCodeEmailStatusSchema = z.enum(["NOT_REQUESTED", "PENDING", "PROCESSING", "SENT", "FAILED", "SKIPPED_NO_EMAIL"]);
 export const membershipCodeRecipientSchema = z.object({
@@ -305,7 +299,6 @@ export type WalletResponse = z.infer<typeof walletResponseSchema>;
 export type Notification = z.infer<typeof notificationSchema>;
 export type Competition = z.infer<typeof competitionSchema>;
 export type CheckInResponse = z.infer<typeof checkInResponseSchema>;
-export type SignedUpload = z.infer<typeof signedUploadSchema>;
 export type MembershipCodeGrant = z.infer<typeof membershipCodeGrantSchema>;
 export type MembershipCodeEmailStatus = z.infer<typeof membershipCodeEmailStatusSchema>;
 export type MembershipCodeRecipient = z.infer<typeof membershipCodeRecipientSchema>;

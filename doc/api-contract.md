@@ -75,7 +75,6 @@ Every write requires a valid Admin session, trusted Origin, CSRF token and (for 
 | POST | `/api/v1/admin/competitions` | create/publish competition |
 | PATCH | `/api/v1/admin/competitions/:competitionId` | edit a future competition |
 | POST | `/api/v1/admin/competitions/:competitionId/archive` | archive competition |
-| POST | `/api/v1/admin/competitions/:competitionId/attachment-upload-url` | signed upload URL |
 | GET | `/api/v1/admin/dashboard` | aggregate operational counts |
 | GET | `/api/v1/admin/dashboard/details?section=...` | users, sessions, reservations or active penalties |
 | GET | `/api/v1/admin/court-sessions/:id/details` | reservations, payments, check-ins and session audit |

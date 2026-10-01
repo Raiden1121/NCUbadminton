@@ -25,7 +25,6 @@ describe("runtime configuration", () => {
       ...localSecrets,
       PORTAL_CLIENT_ID: "",
       PORTAL_CLIENT_SECRET: "",
-      GCS_BUCKET_NAME: "",
       GMAIL_SMTP_USER: "",
       GMAIL_SMTP_APP_PASSWORD: "",
       EMAIL_FROM: "",
@@ -33,7 +32,6 @@ describe("runtime configuration", () => {
     });
 
     expect(config.PORTAL_CLIENT_ID).toBeUndefined();
-    expect(config.GCS_BUCKET_NAME).toBeUndefined();
     expect(config.GMAIL_SMTP_USER).toBeUndefined();
     expect(config.GMAIL_SMTP_APP_PASSWORD).toBeUndefined();
     expect(config.EMAIL_FROM).toBeUndefined();
@@ -52,6 +50,25 @@ describe("runtime configuration", () => {
     expect(config.GMAIL_SMTP_USER).toBe("badminton.club@gmail.com");
     expect(config.GMAIL_SMTP_APP_PASSWORD).toBe("abcdefghijklmnop");
     expect(config.EMAIL_FROM).toBe("badminton.club@gmail.com");
+  });
+
+  it("loads production configuration without object storage settings", () => {
+    const config = loadConfig({
+      NODE_ENV: "production",
+      FRONTEND_URL: "https://ncumisbadminton.raiden121.work",
+      PORTAL_REDIRECT_URI: "https://ncumisbadminton.raiden121.work/api/v1/auth/portal/callback",
+      DATABASE_URL: "postgresql://badminton:password@postgres:5432/badminton?schema=public",
+      ...localSecrets,
+      PORTAL_CLIENT_ID: "client-id",
+      PORTAL_CLIENT_SECRET: "client-secret",
+      GMAIL_SMTP_USER: "badminton.club@gmail.com",
+      GMAIL_SMTP_APP_PASSWORD: "abcdefghijklmnop",
+      EMAIL_FROM: "badminton.club@gmail.com",
+    });
+
+    expect(config.NODE_ENV).toBe("production");
+    expect(config.FRONTEND_URL).toBe("https://ncumisbadminton.raiden121.work");
+    expect(Object.hasOwn(config, "GCS_BUCKET_NAME")).toBe(false);
   });
 
   it("does not allow production to fall back to local secrets or URLs", () => {

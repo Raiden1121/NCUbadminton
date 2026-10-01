@@ -482,15 +482,6 @@ export const openApiDocument = {
         responses: { "200": { description: "Audit log entries", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/AdminAuditLog" } } } } }, "403": apiErrorResponse },
       },
     },
-    "/api/v1/admin/competitions/{competitionId}/attachment-upload-url": {
-      post: {
-        tags: ["admin"],
-        security: sessionSecurity,
-        parameters: [csrfHeader, { $ref: "#/components/parameters/CompetitionId" }],
-        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/UploadRequest" } } } },
-        responses: { "200": { $ref: "#/components/responses/SignedUpload" }, "400": apiErrorResponse, "403": apiErrorResponse, "404": apiErrorResponse },
-      },
-    },
   },
   components: {
     securitySchemes: {
@@ -524,7 +515,6 @@ export const openApiDocument = {
       NotificationPublish: { description: "Published notification summary", content: { "application/json": { schema: { $ref: "#/components/schemas/NotificationPublishResult" } } } },
       Competition: { description: "Competition", content: { "application/json": { schema: { $ref: "#/components/schemas/Competition" } } } },
       Competitions: { description: "Published competitions", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Competition" } } } } },
-      SignedUpload: { description: "Short-lived signed upload URL", content: { "application/json": { schema: { $ref: "#/components/schemas/SignedUpload" } } } },
       NoShowJob: { description: "No-show job summary", content: { "application/json": { schema: { $ref: "#/components/schemas/NoShowJob" } } } },
       EmailJob: { description: "Email delivery batch summary", content: { "application/json": { schema: { $ref: "#/components/schemas/EmailJob" } } } },
       CleanupJob: { description: "Expired session and competition cleanup summary", content: { "application/json": { schema: { $ref: "#/components/schemas/CleanupJob" } } } },
@@ -893,20 +883,6 @@ export const openApiDocument = {
         },
       },
       RoleChange: { type: "object", required: ["role"], properties: { role: { type: "string", enum: ["MEMBER", "ADMIN", "SUPER_ADMIN"] } } },
-      UploadRequest: {
-        type: "object",
-        required: ["fileName", "contentType", "sizeBytes"],
-        properties: {
-          fileName: { type: "string", minLength: 1, maxLength: 200 },
-          contentType: { type: "string", enum: ["image/jpeg", "image/png", "image/webp", "application/pdf"] },
-          sizeBytes: { type: "integer", minimum: 1, maximum: 5242880 },
-        },
-      },
-      SignedUpload: {
-        type: "object",
-        required: ["objectPath", "uploadUrl", "expiresAt"],
-        properties: { objectPath: { type: "string" }, uploadUrl: { type: "string", format: "uri" }, expiresAt: { type: "string", format: "date-time" } },
-      },
       NoShowJob: {
         type: "object",
         required: ["scanned", "changed", "penaltiesCreated"],
