@@ -1,0 +1,64 @@
+[debug] [2026-09-27T12:16:41.860Z] ----------------------------------------------------------------------
+[debug] [2026-09-27T12:16:41.863Z] Command:       /opt/homebrew/Cellar/node/23.11.0/bin/node /opt/homebrew/bin/firebase hosting:sites:list --project ncu-mis-badminton --json
+[debug] [2026-09-27T12:16:41.863Z] CLI Version:   14.2.2
+[debug] [2026-09-27T12:16:41.863Z] Platform:      darwin
+[debug] [2026-09-27T12:16:41.863Z] Node Version:  v23.11.0
+[debug] [2026-09-27T12:16:41.864Z] Time:          Sun Sep 27 2026 20:16:41 GMT+0800 (Taiwan Standard Time)
+[debug] [2026-09-27T12:16:41.864Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-09-27T12:16:41.865Z] >>> [apiv2][query] GET https://firebase-public.firebaseio.com/cli.json [none]
+[debug] [2026-09-27T12:16:41.994Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-09-27T12:16:41.994Z] > authorizing via signed-in user (ncumisbadminton@gmail.com)
+[debug] [2026-09-27T12:16:41.994Z] [iam] checking project ncu-mis-badminton for permissions ["firebase.projects.get","firebasehosting.sites.get"]
+[debug] [2026-09-27T12:16:41.994Z] Checked if tokens are valid: false, expires at: 1789754916068
+[debug] [2026-09-27T12:16:41.994Z] Checked if tokens are valid: false, expires at: 1789754916068
+[debug] [2026-09-27T12:16:41.994Z] > refreshing access token with scopes: []
+[debug] [2026-09-27T12:16:41.995Z] >>> [apiv2][query] POST https://www.googleapis.com/oauth2/v3/token [none]
+[debug] [2026-09-27T12:16:41.995Z] >>> [apiv2][body] POST https://www.googleapis.com/oauth2/v3/token [omitted]
+[debug] [2026-09-27T12:16:42.129Z] <<< [apiv2][status] POST https://www.googleapis.com/oauth2/v3/token 200
+[debug] [2026-09-27T12:16:42.129Z] <<< [apiv2][body] POST https://www.googleapis.com/oauth2/v3/token [omitted]
+[debug] [2026-09-27T12:16:42.145Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions [none]
+[debug] [2026-09-27T12:16:42.145Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions x-goog-quota-user=projects/ncu-mis-badminton
+[debug] [2026-09-27T12:16:42.145Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.get"]}
+[debug] [2026-09-27T12:16:42.377Z] <<< [apiv2][status] GET https://firebase-public.firebaseio.com/cli.json 200
+[debug] [2026-09-27T12:16:42.377Z] <<< [apiv2][body] GET https://firebase-public.firebaseio.com/cli.json {"cloudBuildErrorAfter":1594252800000,"cloudBuildWarnAfter":1590019200000,"defaultNode10After":1594252800000,"minVersion":"3.0.5","node8DeploysDisabledAfter":1613390400000,"node8RuntimeDisabledAfter":1615809600000,"node8WarnAfter":1600128000000}
+[debug] [2026-09-27T12:16:42.955Z] <<< [apiv2][status] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions 200
+[debug] [2026-09-27T12:16:42.955Z] <<< [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.get"]}
+[debug] [2026-09-27T12:16:42.955Z] Checked if tokens are valid: true, expires at: 1790515001129
+[debug] [2026-09-27T12:16:42.955Z] Checked if tokens are valid: true, expires at: 1790515001129
+[debug] [2026-09-27T12:16:42.955Z] >>> [apiv2][query] GET https://firebasehosting.googleapis.com/v1beta1/projects/ncu-mis-badminton/sites pageToken=&pageSize=10
+[debug] [2026-09-27T12:16:43.680Z] <<< [apiv2][status] GET https://firebasehosting.googleapis.com/v1beta1/projects/ncu-mis-badminton/sites 200
+[debug] [2026-09-27T12:16:43.680Z] <<< [apiv2][body] GET https://firebasehosting.googleapis.com/v1beta1/projects/ncu-mis-badminton/sites {"sites":[{"name":"projects/ncu-mis-badminton/sites/ncu-mis-badminton","defaultUrl":"https://ncu-mis-badminton.web.app","type":"DEFAULT_SITE"}]}
+[info] 
+[info] Sites for project ncu-mis-badminton
+[info] 
+[info] ┌───────────────────┬───────────────────────────────────┬─────────────────┐
+│ Site ID           │ Default URL                       │ App ID (if set) │
+├───────────────────┼───────────────────────────────────┼─────────────────┤
+│ ncu-mis-badminton │ https://ncu-mis-badminton.web.app │ --              │
+└───────────────────┴───────────────────────────────────┴─────────────────┘
+[debug] [2026-09-27T12:17:28.718Z] ----------------------------------------------------------------------
+[debug] [2026-09-27T12:17:28.720Z] Command:       /opt/homebrew/Cellar/node/23.11.0/bin/node /opt/homebrew/bin/firebase hosting:disable --project ncu-mis-badminton --site ncu-mis-badminton --force
+[debug] [2026-09-27T12:17:28.721Z] CLI Version:   14.2.2
+[debug] [2026-09-27T12:17:28.721Z] Platform:      darwin
+[debug] [2026-09-27T12:17:28.721Z] Node Version:  v23.11.0
+[debug] [2026-09-27T12:17:28.721Z] Time:          Sun Sep 27 2026 20:17:28 GMT+0800 (Taiwan Standard Time)
+[debug] [2026-09-27T12:17:28.722Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-09-27T12:17:28.828Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-09-27T12:17:28.829Z] > authorizing via signed-in user (ncumisbadminton@gmail.com)
+[debug] [2026-09-27T12:17:28.829Z] [iam] checking project ncu-mis-badminton for permissions ["firebase.projects.get","firebasehosting.sites.update"]
+[debug] [2026-09-27T12:17:28.830Z] Checked if tokens are valid: true, expires at: 1790515001129
+[debug] [2026-09-27T12:17:28.830Z] Checked if tokens are valid: true, expires at: 1790515001129
+[debug] [2026-09-27T12:17:28.830Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions [none]
+[debug] [2026-09-27T12:17:28.830Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions x-goog-quota-user=projects/ncu-mis-badminton
+[debug] [2026-09-27T12:17:28.830Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-09-27T12:17:29.681Z] <<< [apiv2][status] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions 200
+[debug] [2026-09-27T12:17:29.681Z] <<< [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/ncu-mis-badminton:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-09-27T12:17:29.683Z] Checked if tokens are valid: true, expires at: 1790515001129
+[debug] [2026-09-27T12:17:29.683Z] Checked if tokens are valid: true, expires at: 1790515001129
+[debug] [2026-09-27T12:17:29.683Z] >>> [apiv2][query] POST https://firebasehosting.googleapis.com/v1beta1/sites/ncu-mis-badminton/releases [none]
+[debug] [2026-09-27T12:17:29.683Z] >>> [apiv2][body] POST https://firebasehosting.googleapis.com/v1beta1/sites/ncu-mis-badminton/releases {"type":"SITE_DISABLE"}
+[debug] [2026-09-27T12:17:30.247Z] <<< [apiv2][status] POST https://firebasehosting.googleapis.com/v1beta1/sites/ncu-mis-badminton/releases 200
+[debug] [2026-09-27T12:17:30.247Z] <<< [apiv2][body] POST https://firebasehosting.googleapis.com/v1beta1/sites/ncu-mis-badminton/releases {"name":"sites/ncu-mis-badminton/releases/1790511449564000","type":"SITE_DISABLE","releaseTime":"2026-09-27T12:17:29.564Z","releaseUser":{"email":"ncumisbadminton@gmail.com","imageUrl":"https://lh3.googleusercontent.com/a/ACg8ocI5D2rNiCsP_RYGt0woKizCLYSMRtYOA-Vo1HF4x1vT3oYk3g=mo"}}
+[info] ✔  Hosting has been disabled for ncu-mis-badminton. Deploy a new version to re-enable. 

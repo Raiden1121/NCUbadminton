@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import type { MeResponse } from "@ncu-mis-badminton/api-contract";
-import { Bell, CalendarDays, LayoutDashboard, QrCode, Settings2, Trophy, WalletCards, Home, UserRound, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, LayoutDashboard, QrCode, Settings2, Trophy, WalletCards, Home, UserRound, type LucideIcon } from "lucide-react";
 import { getNotifications } from "../lib/api-client.js";
 import { getMobileNavigation } from "../lib/navigation.js";
 import { isAdminRole } from "../lib/roles.js";
+import { UserGuideDialog } from "./UserGuideDialog.js";
 
 interface AppShellProps {
   me: MeResponse;
@@ -38,6 +39,7 @@ function NavigationIcon({ icon }: { icon: string }) {
 }
 
 export function AppShell({ me, children }: AppShellProps) {
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const displayName = me.portal.chineseName || "會員";
   const visibleNavigation = navigation.filter((item) => !item.adminOnly || isAdminRole(me.role));
   const mobileNavigation = getMobileNavigation(me.role);
@@ -59,6 +61,16 @@ export function AppShell({ me, children }: AppShellProps) {
         </NavLink>
 
         <div className="topbar-actions">
+          <button
+            className="user-guide-trigger"
+            type="button"
+            onClick={() => setIsGuideOpen(true)}
+            aria-label="開啟會員使用規範"
+            title="會員使用規範"
+          >
+            <BookOpen aria-hidden="true" size={18} strokeWidth={1.8} />
+            <span>使用規範</span>
+          </button>
           <NavLink
             className={({ isActive }) => `notification-link${isActive ? " active" : ""}`}
             to="/notifications"
@@ -116,6 +128,8 @@ export function AppShell({ me, children }: AppShellProps) {
           </NavLink>
         ))}
       </nav>
+
+      {isGuideOpen && <UserGuideDialog onClose={() => setIsGuideOpen(false)} />}
     </div>
   );
 }

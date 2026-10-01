@@ -1,6 +1,11 @@
+import { useState } from "react";
+import { BookOpen } from "lucide-react";
 import { getPortalLoginUrl } from "../lib/api-client.js";
+import { UserGuideDialog } from "../components/UserGuideDialog.js";
 
 export function LoginPage() {
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+
   function startPortalLogin() {
     window.location.assign(getPortalLoginUrl());
   }
@@ -27,6 +32,16 @@ export function LoginPage() {
       </section>
 
       <section className="login-panel">
+        <button
+          className="user-guide-trigger login-guide-trigger"
+          type="button"
+          onClick={() => setIsGuideOpen(true)}
+          aria-label="開啟會員使用規範"
+        >
+          <BookOpen aria-hidden="true" size={17} strokeWidth={1.8} />
+          <span>會員使用規範</span>
+        </button>
+
         <div className="login-panel-inner">
           <h2>歡迎回來</h2>
           <p className="login-description">
@@ -48,6 +63,8 @@ export function LoginPage() {
         </div>
         <footer className="login-footer">© 2026 NCU MIS Badminton Club</footer>
       </section>
+
+      {isGuideOpen && <UserGuideDialog onClose={() => setIsGuideOpen(false)} />}
     </main>
   );
 }
