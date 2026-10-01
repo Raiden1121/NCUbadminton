@@ -28,6 +28,9 @@ install -o root -g "$deploy_group" -m 0750 \
 install -o root -g root -m 0750 \
   "$repo_root/deploy/scripts/run-job.sh" \
   "$app_dir/scripts/run-job.sh"
+install -o root -g root -m 0750 \
+  "$repo_root/deploy/scripts/monitor-vps.sh" \
+  "$app_dir/scripts/monitor-vps.sh"
 
 for unit in "$repo_root"/deploy/systemd/*.service "$repo_root"/deploy/systemd/*.timer; do
   install -o root -g root -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
@@ -37,7 +40,8 @@ systemctl daemon-reload
 systemctl enable \
   ncu-mis-badminton-no-show.timer \
   ncu-mis-badminton-cleanup.timer \
-  ncu-mis-badminton-email.timer
+  ncu-mis-badminton-email.timer \
+  ncu-mis-badminton-monitor.timer
 
 printf 'VPS runtime assets installed under %s.\n' "$app_dir"
 printf 'Create the root-only environment file at %s/.env.production before rollout.\n' "$app_dir"

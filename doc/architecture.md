@@ -177,4 +177,4 @@ Important notification events (reservation status changes, session cancellation 
 
 ## Cost and operational posture
 
-The baseline uses one general-purpose Linode VPS for approximately 250 users. Docker Compose supervises the API, jobs, web and PostgreSQL containers; GHCR stores immutable images and GitHub Actions deploys them over pinned SSH. The design intentionally does not add a second VPS, managed database, CDN, autoscaling layer or attachment volume. Automated offsite backups and restore drills are separate follow-up work, not a capability of this release.
+The baseline uses one low-resource Linode VPS for approximately 250 users. Docker Compose supervises the API, jobs, web and PostgreSQL containers with bounded memory/CPU limits; PostgreSQL uses conservative memory settings, and a systemd monitor records low-memory, swap and disk warnings. GHCR stores immutable images and GitHub Actions deploys them over pinned SSH. The design intentionally does not add a second VPS, managed database, CDN, autoscaling layer or attachment volume. Automated offsite backups and restore drills are separate follow-up work, not a capability of this release.

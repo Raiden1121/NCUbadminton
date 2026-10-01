@@ -33,6 +33,18 @@ x-app-environment: &app-environment
 services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - max_connections=30
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
@@ -45,6 +57,10 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+    mem_limit: 256m
+    mem_reservation: 128m
+    cpus: "0.35"
+    pids_limit: 128
     restart: unless-stopped
     logging: *default-logging
     networks:
@@ -54,6 +70,7 @@ services:
     image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/api:${IMAGE_TAG:?IMAGE_TAG is required}
     environment:
       <<: *app-environment
+      NODE_OPTIONS: ${API_NODE_OPTIONS:---max-old-space-size=176}
       SERVICE_MODE: api
     depends_on:
       postgres:
@@ -64,6 +81,10 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    mem_limit: 256m
+    mem_reservation: 128m
+    cpus: "0.50"
+    pids_limit: 128
     restart: unless-stopped
     logging: *default-logging
     networks:
@@ -74,6 +95,7 @@ services:
     image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/api:${IMAGE_TAG:?IMAGE_TAG is required}
     environment:
       <<: *app-environment
+      NODE_OPTIONS: ${JOBS_NODE_OPTIONS:---max-old-space-size=96}
       SERVICE_MODE: jobs
     ports:
       - "127.0.0.1:3001:3000"
@@ -86,6 +108,10 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    mem_limit: 160m
+    mem_reservation: 64m
+    cpus: "0.25"
+    pids_limit: 96
     restart: unless-stopped
     logging: *default-logging
     networks:
@@ -96,10 +122,15 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:?NODE_ENV is required}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      NODE_OPTIONS: ${MIGRATION_NODE_OPTIONS:---max-old-space-size=128}
     command: ["npx", "prisma", "migrate", "deploy", "--schema", "backend/prisma/schema.prisma"]
     depends_on:
       postgres:
         condition: service_healthy
+    mem_limit: 192m
+    mem_reservation: 64m
+    cpus: "0.50"
+    pids_limit: 128
     logging: *default-logging
     networks:
       - internal
@@ -114,6 +145,10 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    mem_limit: 96m
+    mem_reservation: 32m
+    cpus: "0.15"
+    pids_limit: 64
     restart: unless-stopped
     logging: *default-logging
     volumes:

@@ -6,7 +6,7 @@ The VPS runs Caddy, the React web image, the Fastify API, the internal jobs imag
 
 ## 1. Provision and harden the VPS
 
-Use Ubuntu 24.04 LTS as the initial general-purpose target, approximately 2 vCPU, 4 GB RAM and 50 GB SSD. Adjust the size only after observing real memory, CPU and disk usage.
+The current production VPS is Ubuntu 24.04 LTS on a 1 vCPU, 1 GB RAM and 25 GB SSD Nanode. This is a constrained low-resource profile for the current approximately 250-user pilot; resize after observing real memory, CPU and disk usage.
 
 Create a non-root deployment user with an SSH key. On the VPS, install Docker Engine and the Docker Compose plugin using the official Docker instructions. Do not expose the Docker socket or PostgreSQL to the public Internet.
 
@@ -22,6 +22,20 @@ Apply the Linode firewall:
 | TCP 5432 | blocked | PostgreSQL private Compose network |
 
 The deployment user must be able to run the narrowly scoped bootstrap/rollout commands with non-interactive `sudo`; keep the production environment file readable only by root. The GitHub workflows use `sudo -n`, so configure an audited sudoers rule for the required install, rollout and Compose migration commands and verify `sudo -n docker compose version` before enabling CI/CD. A password prompt cannot be answered by the SSH workflow.
+
+### Low-resource runtime profile
+
+The Compose file applies bounded runtime resources so one service cannot consume the entire 1 GB VPS:
+
+| Service | Memory limit | CPU quota | Node heap / database setting |
+| --- | ---: | ---: | --- |
+| PostgreSQL | 256 MB | 0.35 CPU | `shared_buffers=64MB`, `work_mem=2MB`, `max_connections=30` |
+| API | 256 MB | 0.50 CPU | Node old-space limit 176 MB |
+| Jobs | 160 MB | 0.25 CPU | Node old-space limit 96 MB |
+| Migration | 192 MB | 0.50 CPU | Node old-space limit 128 MB |
+| Web/Caddy | 96 MB | 0.15 CPU | Caddy only |
+
+The profile does not change application behavior or database schema. It does mean an abnormal memory spike can cause a container restart, so the VPS also uses approximately 2 GB swap, Docker log rotation, and a five-minute systemd resource check. The check records memory, swap and root-disk warnings in the systemd journal when available memory is at or below 10%, disk usage is at or above 80%, or swap is almost full.
 
 ## 2. DNS and external integrations
 
@@ -58,6 +72,7 @@ The bootstrap creates:
 ├── .env.production             # create manually; root-only, mode 0600
 ├── scripts/rollout.sh
 ├── scripts/run-job.sh
+├── scripts/monitor-vps.sh
 └── state/                      # current/previous image tags
 
 /srv/ncu-mis-badminton/
@@ -65,15 +80,23 @@ The bootstrap creates:
 └── caddy/{data,config}/        # certificates and Caddy state
 ```
 
-Bootstrap installs the templated systemd job service and the three timers but does not write application secrets. After the first successful rollout, enable the timers:
+Bootstrap installs the templated systemd job service, the three job timers and the resource monitor timer but does not write application secrets. After the first successful rollout, enable the timers:
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now \
   ncu-mis-badminton-no-show.timer \
   ncu-mis-badminton-cleanup.timer \
-  ncu-mis-badminton-email.timer
+  ncu-mis-badminton-email.timer \
+  ncu-mis-badminton-monitor.timer
 systemctl list-timers 'ncu-mis-badminton-*'
+```
+
+Inspect the resource monitor with:
+
+```bash
+sudo systemctl start ncu-mis-badminton-monitor.service
+sudo journalctl -u ncu-mis-badminton-monitor.service --since "15 minutes ago"
 ```
 
 ## 4. Configure the root-only environment

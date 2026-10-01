@@ -1,0 +1,12 @@
+[Unit]
+Description=Check NCU MIS Badminton VPS memory, swap and disk usage
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/ncu-mis-badminton/scripts/monitor-vps.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

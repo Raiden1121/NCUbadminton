@@ -1,0 +1,10 @@
+[Unit]
+Description=Check NCU MIS Badminton VPS resources every 5 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 Asia/Taipei
+Persistent=true
+Unit=ncu-mis-badminton-monitor.service
+
+[Install]
+WantedBy=timers.target

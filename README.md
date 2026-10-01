@@ -22,6 +22,7 @@ Production runs on one Linode VPS for approximately 250 users:
 - PostgreSQL 16 runs on the same VPS inside a private Docker Compose network. Ports 3000, 3001 and 5432 are not publicly exposed; jobs bind only to `127.0.0.1:3001`.
 - Asia/Taipei systemd timers invoke no-show, cleanup and email jobs with `X-Internal-Job-Token`.
 - GitHub Actions builds immutable commit-SHA images, pushes API/migration/web images to GHCR, and deploys through pinned SSH.
+- The 1 GB VPS uses bounded Compose memory/CPU limits, low-memory PostgreSQL settings, approximately 2 GB swap, Docker log rotation, and a five-minute systemd resource monitor.
 
 The NCU Portal callback is exactly `https://ncumisbadminton.raiden121.work/api/v1/auth/portal/callback`. Gmail SMTP remains an external integration. Attachments, GCS/Object Storage, automated backups, offsite retention, and high availability are not part of this release.
 
