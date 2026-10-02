@@ -116,6 +116,7 @@ services:
     logging: *default-logging
     networks:
       - internal
+      - jobs-egress
 
   migrate:
     image: ${IMAGE_REGISTRY:?IMAGE_REGISTRY is required}/migrate:${IMAGE_TAG:?IMAGE_TAG is required}
@@ -161,3 +162,6 @@ networks:
   internal:
     internal: true
   edge:
+  jobs-egress:
+    driver: bridge
+    internal: false

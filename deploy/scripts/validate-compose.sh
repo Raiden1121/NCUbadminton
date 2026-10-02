@@ -62,6 +62,51 @@ service_block_contains() {
   ' "$compose_file"
 }
 
+service_network_contains() {
+  local service="$1"
+  local network="$2"
+  local config_file="$3"
+
+  awk -v service="$service" -v network="$network" '
+    $0 == "  " service ":" { in_service=1; next }
+    in_service && /^  [[:alnum:]_-]+:/ { exit found ? 0 : 1 }
+    in_service && /^    networks:/ { in_networks=1; next }
+    in_service && in_networks && /^    [[:alnum:]_-]+:/ { in_networks=0 }
+    in_service && in_networks && index($0, "      " network ":") == 1 { found=1 }
+    END { exit found ? 0 : 1 }
+  ' "$config_file"
+}
+
+network_block_contains() {
+  local network="$1"
+  local expected="$2"
+  local config_file="$3"
+
+  awk -v network="$network" -v expected="$expected" '
+    $0 == "networks:" { in_networks=1; next }
+    in_networks && $0 == "  " network ":" { in_network=1; next }
+    in_networks && in_network && /^  [[:alnum:]_-]+:/ { exit found ? 0 : 1 }
+    in_networks && in_network && index($0, expected) { found=1 }
+    END { exit found ? 0 : 1 }
+  ' "$config_file"
+}
+
+for network in internal jobs-egress; do
+  if ! service_network_contains jobs "$network" "$rendered_config"; then
+    printf 'Jobs service must be attached to the %s network.\n' "$network" >&2
+    exit 1
+  fi
+done
+if service_network_contains postgres jobs-egress "$rendered_config"; then
+  printf 'PostgreSQL must remain isolated from the jobs egress network.\n' >&2
+  exit 1
+fi
+if ! network_block_contains jobs-egress 'driver: bridge' "$rendered_config" || \
+  ! network_block_contains jobs-egress 'internal: false' "$compose_file"; then
+  printf 'The jobs egress network must be a non-internal bridge.\n' >&2
+  exit 1
+fi
+
 for expectation in \
   'postgres|mem_limit: 256m' \
   'postgres|shared_buffers=64MB' \
