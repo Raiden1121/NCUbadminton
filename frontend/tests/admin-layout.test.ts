@@ -14,7 +14,7 @@ describe("admin layout contracts", () => {
 
   it("exposes a discoverable targeted-member mode and multi-member wording", () => {
     expect(operationsSource).not.toContain('to="/admin">回到管理總覽</Link>');
-    expect(operationsSource).toContain("指定一般會員並寄送");
+    expect(operationsSource).toContain("指定一般會員並通知");
     expect(operationsSource).toContain("每位選取的目前一般會員會取得一組獨立入會碼");
     expect(operationsSource).toContain("操作對象（可多選）");
   });
