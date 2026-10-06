@@ -44,6 +44,19 @@ export function formatMembershipCodeEmail(input: { code: string; expiresAt: Date
   };
 }
 
+export function formatMembershipCodeNotification(input: { code: string; expiresAt: Date; grant: MembershipCodeGrant }): { title: string; body: string } {
+  const expiresOn = input.expiresAt.toISOString().slice(0, 10);
+  const grantLabel = input.grant === "SUPER_ADMIN_ROLE" ? "最高管理員" : input.grant === "ADMIN_ROLE" ? "管理員" : "高級會員";
+  return {
+    title: `${grantLabel}入會碼`,
+    body: [
+      `你的${grantLabel}入會碼：`,
+      `入會碼： ${input.code}`,
+      `請於 ${expiresOn} 前完成兌換，每組入會碼只能使用一次。`,
+    ].join("\n"),
+  };
+}
+
 export function membershipCodeExpiresAt(createdAt: Date): Date {
   return new Date(createdAt.getTime() + MEMBERSHIP_CODE_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
 }

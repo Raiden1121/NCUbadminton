@@ -3,12 +3,44 @@ import { AppError } from "../../../lib/errors.js";
 import { selectNotificationRecipients, shouldQueueEmail, type NotificationAudience, type NotificationRecipientCandidate } from "../domain/notification.js";
 import type { NotificationStore, NotificationView } from "../application/notification-service.js";
 import { effectiveMembership } from "../../membership/domain/graduation.js";
+import { decryptPremiumCode, formatMembershipCodeNotification, membershipCodeExpiresAt } from "../../membership/domain/premium-code.js";
 
 function toView(row: {
-  notification: { id: string; title: string; body: string; important: boolean; createdAt: Date };
+  notification: {
+    id: string;
+    title: string;
+    body: string;
+    important: boolean;
+    createdAt: Date;
+    deliveries: Array<{
+      premiumCode: {
+        codeCiphertext: string | null;
+        recipientUserId: string | null;
+        grant: "PREMIUM_MEMBERSHIP" | "ADMIN_ROLE" | "SUPER_ADMIN_ROLE";
+        status: "UNUSED" | "REDEEMED" | "REVOKED";
+        expiresAt: Date | null;
+        createdAt: Date;
+      } | null;
+    }>;
+  };
   readAt: Date | null;
-}): NotificationView {
-  return { ...row.notification, readAt: row.readAt };
+}, userId: string, codePepper: string | undefined, now: Date): NotificationView {
+  const { deliveries, ...notification } = row.notification;
+  const codeRecord = deliveries.find((delivery) => delivery.premiumCode?.codeCiphertext)?.premiumCode;
+  if (!codePepper || !codeRecord?.codeCiphertext || codeRecord.recipientUserId !== userId) return { ...notification, readAt: row.readAt };
+
+  const expiresAt = codeRecord.expiresAt ?? membershipCodeExpiresAt(codeRecord.createdAt);
+  if (codeRecord.status !== "UNUSED") {
+    const statusMessage = codeRecord.status === "REDEEMED" ? "此入會碼已兌換，無法再次使用。" : "此入會碼已撤銷，無法使用。";
+    return { ...notification, body: statusMessage, readAt: row.readAt };
+  }
+  if (expiresAt <= now) {
+    return { ...notification, body: "此入會碼已過期，請聯絡管理員取得新的入會碼。", readAt: row.readAt };
+  }
+
+  const code = decryptPremiumCode(codeRecord.codeCiphertext, codePepper);
+  const membershipNotification = formatMembershipCodeNotification({ code, expiresAt, grant: codeRecord.grant });
+  return { ...notification, ...membershipNotification, readAt: row.readAt };
 }
 
 function notificationCandidate(user: {
@@ -27,16 +59,30 @@ function notificationCandidate(user: {
 }
 
 export class PrismaNotificationStore implements NotificationStore {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly prisma: PrismaClient, private readonly codePepper?: string) {}
 
   async listForUser(userId: string): Promise<NotificationView[]> {
     const rows = await this.prisma.notificationRecipient.findMany({
       where: { userId },
-      include: { notification: true },
+      include: {
+        notification: {
+          include: {
+            deliveries: {
+              where: { userId, premiumCodeId: { not: null } },
+              include: {
+                premiumCode: {
+                  select: { codeCiphertext: true, recipientUserId: true, grant: true, status: true, expiresAt: true, createdAt: true },
+                },
+              },
+            },
+          },
+        },
+      },
       orderBy: { notification: { createdAt: "desc" } },
       take: 100,
     });
-    return rows.map(toView);
+    const now = new Date();
+    return rows.map((row) => toView(row, userId, this.codePepper, now));
   }
 
   async markRead(input: { userId: string; notificationId: string }): Promise<void> {

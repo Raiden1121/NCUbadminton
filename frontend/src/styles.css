@@ -271,6 +271,7 @@ a { color: inherit; text-decoration: none; }
 .notification-back { gap: 6px; }
 .notification-actions .button, .notification-item-actions .button { gap: 6px; }
 .notification-item-actions { align-items: center; display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+.notification-copy-feedback { color: #15803d; font-size: 11px; }
 .button-danger-quiet { background: #fff1f2; color: #be123c; }
 .button-danger-quiet:hover { background: #ffe4e6; color: #9f1239; }
 .icon-button { align-items: center; background: #f1f5f9; border: 0; border-radius: 7px; color: #64748b; cursor: pointer; display: inline-flex; height: 36px; justify-content: center; padding: 0; width: 36px; }

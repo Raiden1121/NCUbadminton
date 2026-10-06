@@ -107,7 +107,7 @@ export function AdminMembershipCodesPage() {
                   <div className="code-record-meta"><span className={`code-status code-status-${record.status.toLowerCase()}`}>{statusLabels[record.status]}</span><span>{grantLabels[record.grant]}</span></div>
                   <strong>{record.code ?? `前綴：${record.codePrefix}`}</strong>
                   <span>建立於 {dateFormatter.format(new Date(record.createdAt))} · {record.expiresAt ? `有效至 ${dateFormatter.format(new Date(record.expiresAt))}` : "無期限"}</span>
-                  {record.recipient && <span className="code-record-recipient">指定會員：{record.recipient.name}{record.recipient.email ? ` · ${record.recipient.email}` : ""} · {emailStatusLabels[record.emailStatus]}</span>}
+                  {record.recipient && <span className="code-record-recipient">指定會員：{record.recipient.name}{record.recipient.email ? ` · ${record.recipient.email}` : ""}{record.emailStatus !== "NOT_REQUESTED" && " · 站內通知已建立"} · Email：{emailStatusLabels[record.emailStatus]}</span>}
                 </div>
                 <div className="code-record-actions">
                   {record.code && <><button className="button button-quiet" type="button" onClick={() => void copyCode(record)}>複製</button><button className="button button-quiet" type="button" onClick={() => void shareCode(record)}><Share2 aria-hidden="true" size={14} />分享</button></>}

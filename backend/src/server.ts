@@ -61,7 +61,7 @@ const accounting = createAccountingApplication({
     return entry;
   },
 });
-const notificationStore = new PrismaNotificationStore(prisma);
+const notificationStore = new PrismaNotificationStore(prisma, config.PREMIUM_CODE_PEPPER);
 const notifications = createNotificationApplication({ store: notificationStore });
 const competitionStore = new PrismaCompetitionStore(prisma);
 const competitions = createCompetitionApplication({ store: competitionStore });
